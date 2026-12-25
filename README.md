@@ -4,16 +4,6 @@
 
 Built with **Tauri 2** (Rust backend) and **React 19 + TypeScript + Vite**. API keys stay in **Windows Credential Manager**; settings stay in a plain JSON file on your PC.
 
-| Light ask palette | Light thinking | Light answer card | Light settings |
-| --- | --- | --- | --- |
-| ![Wiri light ask palette](docs/screenshots/palette-idle.png) | ![Wiri light thinking capsule with gradient rim](docs/screenshots/palette-thinking.png) | ![Wiri light answer card](docs/screenshots/answer-card.png) | ![Wiri light settings with the Appearance theme picker](docs/screenshots/settings.png) |
-
-| Dark ask palette | Dark answer card | Dark settings |
-| --- | --- | --- |
-| ![Wiri dark ask palette](docs/screenshots/palette-idle-dark.png) | ![Wiri dark answer card](docs/screenshots/answer-card-dark.png) | ![Wiri dark settings](docs/screenshots/settings-dark.png) |
-
-> All screenshots were rendered in a browser using the development mock bridge described under [UI preview](#ui-preview-browser-only). They are not Windows runtime captures. One **Theme** choice in **Settings → Appearance** drives the ask capsule, thinking state, answer card, and Settings together.
-
 ---
 
 ## What Wiri does
