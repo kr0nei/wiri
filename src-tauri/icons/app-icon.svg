@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="tile">
+      <rect x="52" y="52" width="920" height="920" rx="232"/>
+    </clipPath>
+    <radialGradient id="sheen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(262 190) rotate(46) scale(720)">
+      <stop offset="0" stop-color="#FFFDF4" stop-opacity="0.10"/>
+      <stop offset="0.55" stop-color="#FFFDF4" stop-opacity="0.02"/>
+      <stop offset="1" stop-color="#FFFDF4" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="markShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="52" y="52" width="920" height="920" fill="#1B1A18"/>
+    <rect x="52" y="52" width="920" height="920" fill="url(#sheen)"/>
+    <!-- Fathom-pine grounding band -->
+    <path d="M52 742 C 286 662, 604 684, 972 790 L 972 972 L 52 972 Z" fill="#0A463E"/>
+    <path d="M52 742 C 286 662, 604 684, 972 790" fill="none" stroke="#EBD9FF" stroke-opacity="0.20" stroke-width="8"/>
+  </g>
+  <rect x="64" y="64" width="896" height="896" rx="220" fill="none" stroke="#FFFDF4" stroke-opacity="0.14" stroke-width="10"/>
+  <!-- Original Wiri "whirl" mark: iris stroke with an apricot dot -->
+  <g filter="url(#markShadow)">
+    <path d="M256 350 C 256 522, 358 634, 470 634 C 566 634, 612 544, 588 452 C 562 360, 446 354, 424 448 C 398 558, 494 674, 636 646 C 716 630, 764 550, 768 440" fill="none" stroke="#EBD9FF" stroke-width="90" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="772" cy="318" r="54" fill="#FFAE5C"/>
+  </g>
+</svg>

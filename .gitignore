@@ -1,0 +1,36 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/
+docs/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# Local env / secrets — never commit real API keys or certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+
+# Test / coverage output
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Editors & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local scratch screenshots
+/tmp/

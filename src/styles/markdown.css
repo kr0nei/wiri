@@ -1,0 +1,318 @@
+/* ============================================================================
+   Rendered Markdown answers — quiet Figtree body on warm paper
+   ========================================================================== */
+
+.markdown-body {
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  font-weight: 450;
+  line-height: 1.6;
+  letter-spacing: -0.002em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body p {
+  margin: 0 0 11px;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  margin: 20px 0 7px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.018em;
+  color: var(--ink);
+}
+
+.markdown-body h1 {
+  font-size: 1.36em;
+}
+
+.markdown-body h2 {
+  font-size: 1.2em;
+}
+
+.markdown-body h3 {
+  font-size: 1.06em;
+}
+
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  font-size: 0.98em;
+  letter-spacing: -0.004em;
+}
+
+.markdown-body strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.markdown-body em {
+  font-style: italic;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  margin: 0 0 12px;
+  padding-left: 1.4em;
+}
+
+.markdown-body li {
+  margin: 5px 0;
+  padding-left: 2px;
+}
+
+.markdown-body li > p {
+  margin: 0 0 5px;
+}
+
+.markdown-body li > ul,
+.markdown-body li > ol {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+.markdown-body li::marker {
+  color: var(--pine-text);
+  font-weight: 600;
+}
+
+.markdown-body ol li::marker {
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-body a.md-link {
+  display: inline;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--pine-text);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 120ms ease-out, text-decoration-color 120ms ease-out;
+}
+
+.markdown-body a.md-link:hover {
+  color: var(--pine-text);
+}
+
+.md-link__icon {
+  display: inline-block;
+  margin-left: 3px;
+  vertical-align: -1px;
+  opacity: 0.6;
+}
+
+.md-link--disabled {
+  color: var(--ink-2);
+  text-decoration: underline dotted;
+}
+
+.md-inline-code {
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--well);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  font-weight: 500;
+  white-space: break-spaces;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.markdown-body blockquote {
+  margin: 14px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--iris-strong);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.2em;
+  line-height: 1.45;
+}
+
+.markdown-body blockquote p {
+  margin: 0 0 6px;
+}
+
+.markdown-body blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body hr {
+  margin: 18px 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.markdown-body img {
+  max-width: 100%;
+  border-radius: 12px;
+}
+
+.md-image-placeholder {
+  color: var(--ink-3);
+  font-style: italic;
+  font-size: 0.92em;
+}
+
+/* Tables */
+
+.md-table-wrap {
+  margin: 14px 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.md-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+
+.md-table-wrap th {
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.92em;
+  color: var(--ink-2);
+  background: var(--well);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.md-table-wrap td {
+  padding: 9px 12px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.md-table-wrap tr:last-child td {
+  border-bottom: none;
+}
+
+.markdown-body input[type="checkbox"] {
+  margin: 0 6px 0 0;
+  accent-color: var(--pine-text);
+  vertical-align: -1px;
+}
+
+.markdown-body li.task-list-item {
+  list-style: none;
+  margin-left: -1.25em;
+}
+
+/* Code blocks — ink slabs that echo the HUD */
+
+.code-block {
+  margin: 14px 0;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 253, 244, 0.06);
+  background: var(--hud);
+  box-shadow: 0 10px 22px -16px rgba(27, 26, 24, 0.5);
+}
+
+.code-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 8px 7px 14px;
+  background: var(--hud-2);
+  border-bottom: 1px solid rgba(255, 253, 244, 0.06);
+}
+
+.code-block__lang {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 253, 244, 0.55);
+}
+
+.code-block__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(255, 253, 244, 0.06);
+  color: rgba(255, 253, 244, 0.74);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.code-block__copy:hover {
+  background: rgba(255, 253, 244, 0.12);
+  color: #fffdf4;
+}
+
+.code-block__copy.is-success {
+  background: rgba(52, 211, 153, 0.16);
+  color: #b8f5d4;
+}
+
+.code-block__pre {
+  margin: 0;
+  padding: 14px 16px 15px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.65;
+  color: #f3efe6;
+  tab-size: 2;
+  scrollbar-color: rgba(255, 253, 244, 0.22) transparent;
+}
+
+.code-block__pre::-webkit-scrollbar-thumb {
+  background: rgba(255, 253, 244, 0.2);
+  background-clip: padding-box;
+}
+
+.code-block__pre:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: -2px;
+  border-radius: 0 0 13px 13px;
+}
+
+.code-block__pre code {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: pre;
+}

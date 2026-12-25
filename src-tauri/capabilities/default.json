@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal capabilities for Wiri's single main window. All privileged work happens in Rust commands; clipboard, opener, autostart, tray and global shortcuts are never exposed to the webview directly.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

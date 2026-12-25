@@ -1,0 +1,279 @@
+:root {
+  /* Typography — bundled locally via @fontsource; no remote font requests. */
+  --font-sans: "Figtree Variable", "Figtree", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "EB Garamond", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace,
+    monospace;
+
+  /* ---------------------------------------------------------------------------
+     Theme: Light (default) — warm paper, ink text, iris actions, pine grounding
+     ------------------------------------------------------------------------- */
+  --paper: #fffdf4;
+  --canvas: #f7f5ee;
+  --card: #fcfbf7;
+  --shell: #f5f4f0;
+  --well: #f5f4f0;
+  --hover: #eeebe2;
+  --hover-strong: #e5e1d6;
+  --inset: #eae6dc;
+  --line: #e6e2d5;
+  --line-soft: #efebe2;
+  --line-strong: #d8d3c7;
+
+  --ink: #1b1a18;
+  --ink-2: #6f6c65;
+  --ink-3: #9a968c;
+  --ink-4: #b9b4aa;
+  --ink-on-iris: #1b1a18;
+  --on-ink: #fffdf4;
+  --on-pine: #fffdf4;
+
+  --iris: #ebd9ff;
+  --iris-strong: #d2b3f5;
+  --iris-deep: #b58ce6;
+  --iris-soft: #f8f1fe;
+  --iris-ink: #3c2a59;
+  --iris-text: #3c2a59;
+  --iris-border: #b993e8;
+  --iris-hover: #f2e5ff;
+  --primary-border: #1b1a18;
+
+  --pine: #0a463e;
+  --pine-deep: #073a34;
+  --pine-soft: #e3f1ec;
+  --pine-text: #0a463e;
+  --pine-text-strong: #073a34;
+  --success-bg: #d9f9e6;
+  --success-text: #114e0b;
+
+  --apricot: #ffae5c;
+  --apricot-soft: #fff1e0;
+  --apricot-ink: #8a4a16;
+  --coral: #ff7759;
+  --coral-soft: #ffe9e2;
+  --rose: #ffc2f0;
+  --wine: #7c2237;
+  --wine-soft: #f8e4e4;
+  --mint: #d9f9e6;
+  --mint-ink: #114e0b;
+
+  /* App chrome and controls */
+  --brand-tile: #1b1a18;
+  --brand-tile-text: #ebd9ff;
+  --window-border: rgba(27, 26, 24, 0.1);
+  --window-highlight: rgba(255, 253, 244, 0.7);
+  --switch-off: #d8d4c9;
+  --switch-on: #1b1a18;
+  --switch-thumb: #fffdf4;
+  --track: #dcd8cd;
+  --focus-border: #9b74d8;
+  --focus-soft: #ebd9ff;
+  --skeleton: #e8e4da;
+  --key-shadow: 0 1px 0 rgba(27, 26, 24, 0.04);
+  --error-line: #ebdcd6;
+  --nav-hover: rgba(238, 235, 226, 0.65);
+
+  --focus: #1b1a18;
+  --focus-dark: #ebd9ff;
+
+  --shadow-paper: 0 18px 48px rgba(27, 26, 24, 0.16), 0 2px 6px rgba(27, 26, 24, 0.05);
+  --shadow-window: 0 14px 34px rgba(27, 26, 24, 0.2), 0 3px 8px rgba(27, 26, 24, 0.08);
+  --scrollbar: rgba(27, 26, 24, 0.18);
+  --scrollbar-hover: rgba(27, 26, 24, 0.32);
+
+  --ease-hud: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Core radii */
+  --radius-keycap: 6px;
+  --radius-control: 10px;
+  --radius-hud: 18px;
+  --radius-paper: 20px;
+  --radius-sheet: 24px;
+
+  /* Ink slabs for code blocks (constant in both themes) */
+  --hud: #191918;
+  --hud-2: #232220;
+
+  /* HUD semantic tokens — light theme: warm paper capsule with an ink rim */
+  --hud-bg: var(--card);
+  --hud-border: rgba(27, 26, 24, 0.78);
+  --hud-border-width: 1.5px;
+  --hud-border-focus: var(--ink);
+  --hud-inset: rgba(255, 255, 255, 0.85);
+  --hud-shadow: 0 14px 36px rgba(27, 26, 24, 0.16), 0 2px 6px rgba(27, 26, 24, 0.07);
+  --hud-focus-shadow: 0 0 0 3px rgba(235, 217, 255, 0.7);
+  --hud-text: var(--ink);
+  --hud-muted: #918c82;
+  --hud-caret: var(--ink);
+  --hud-mark: var(--pine);
+  --hud-dot: var(--apricot);
+  --hud-dot-working: var(--coral);
+  --hud-dot-error: var(--coral);
+  --hud-icon: var(--ink-2);
+  --hud-icon-hover-bg: var(--hover);
+  --hud-icon-hover-text: var(--ink);
+  --hud-icon-active-bg: var(--hover-strong);
+  --hud-key-bg: var(--well);
+  --hud-key-line: var(--line);
+  --hud-key-text: var(--ink-2);
+  --hud-key-rose-bg: var(--iris-soft);
+  --hud-key-rose-line: var(--iris-strong);
+  --hud-key-rose-text: var(--iris-text);
+  --hud-eyebrow: var(--ink-2);
+  --hud-eyebrow-working: var(--pine-text);
+  --hud-eyebrow-error: var(--wine);
+  --hud-send-bg: var(--iris);
+  --hud-send-text: var(--ink-on-iris);
+  --hud-send-border: rgba(27, 26, 24, 0.22);
+  --hud-send-hover: #f3e7ff;
+  --hud-send-disabled-bg: #ece9e0;
+  --hud-send-disabled-text: #b3aea3;
+  --hud-stop-bg: var(--ink);
+  --hud-stop-text: var(--on-ink);
+  --hud-stop-border: transparent;
+  --hud-stop-hover: #2f2d29;
+  --hud-wave: var(--pine);
+  --hud-error-border: rgba(124, 34, 55, 0.38);
+  --hud-focus: var(--ink);
+  --wave-warm: var(--coral);
+
+  /* Working rim — the only gradient in Wiri, shown only while thinking */
+  --rim-gradient: conic-gradient(
+    from var(--rim-angle, 0deg),
+    #d9b8ff 0deg,
+    #ff9bb8 62deg,
+    #ffae5c 118deg,
+    #ff7759 168deg,
+    #9a6bff 236deg,
+    #d9b8ff 320deg,
+    #d9b8ff 360deg
+  );
+
+  color-scheme: light;
+}
+
+/* ---------------------------------------------------------------------------
+   Theme: Dark — quiet charcoal surfaces, soft light text, iris actions
+   ------------------------------------------------------------------------- */
+:root[data-theme="dark"] {
+  --paper: #252422;
+  --canvas: #171716;
+  --card: #1f1f1e;
+  --shell: #171716;
+  --well: #272725;
+  --hover: #30302e;
+  --hover-strong: #3a3936;
+  --inset: #33322f;
+  --line: #383735;
+  --line-soft: #2b2a28;
+  --line-strong: #4c4a46;
+
+  --ink: #f3f2ed;
+  --ink-2: #aaa79f;
+  --ink-3: #85827b;
+  --ink-4: #615f5a;
+  --ink-on-iris: #1b1a18;
+  --on-ink: #1b1a18;
+  --on-pine: #fffdf4;
+
+  --iris: #ebd9ff;
+  --iris-strong: #8d72ad;
+  --iris-deep: #cdb0ff;
+  --iris-soft: rgba(235, 217, 255, 0.12);
+  --iris-ink: #3c2a59;
+  --iris-text: #ead9ff;
+  --iris-border: #8e73b2;
+  --iris-hover: #f3e9ff;
+  --primary-border: #ebd9ff;
+
+  --pine: #0b4a41;
+  --pine-deep: #073a34;
+  --pine-soft: rgba(52, 211, 153, 0.12);
+  --pine-text: #84dcc6;
+  --pine-text-strong: #a6eedb;
+  --success-bg: rgba(52, 211, 153, 0.16);
+  --success-text: #9deccf;
+
+  --apricot-soft: rgba(255, 174, 92, 0.15);
+  --apricot-ink: #ffc98f;
+  --coral-soft: rgba(255, 119, 89, 0.15);
+  --wine: #ff9db0;
+  --wine-soft: rgba(255, 125, 145, 0.14);
+  --mint: rgba(52, 211, 153, 0.16);
+  --mint-ink: #9deccf;
+
+  --brand-tile: #191918;
+  --brand-tile-text: #ebd9ff;
+  --window-border: rgba(255, 255, 255, 0.08);
+  --window-highlight: rgba(255, 255, 255, 0.05);
+  --switch-off: #4a4844;
+  --switch-on: #ebd9ff;
+  --switch-thumb: #fffdf4;
+  --track: #454340;
+  --focus-border: #c7a6ff;
+  --focus-soft: rgba(235, 217, 255, 0.22);
+  --skeleton: #2d2c2a;
+  --key-shadow: none;
+  --error-line: #5a393f;
+  --nav-hover: rgba(255, 255, 255, 0.05);
+
+  --focus: #ebd9ff;
+  --focus-dark: #ebd9ff;
+
+  --shadow-paper: 0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-window: 0 28px 70px rgba(0, 0, 0, 0.5), 0 6px 18px rgba(0, 0, 0, 0.28);
+  --scrollbar: rgba(255, 253, 244, 0.2);
+  --scrollbar-hover: rgba(255, 253, 244, 0.35);
+
+  /* HUD semantic tokens — dark theme: opaque ink capsule with a warm hairline */
+  --hud-bg: #191918;
+  --hud-border: #3d3a34;
+  --hud-border-width: 1px;
+  --hud-border-focus: #5a554a;
+  --hud-inset: rgba(255, 255, 255, 0.06);
+  --hud-shadow: 0 16px 48px rgba(0, 0, 0, 0.32), 0 2px 6px rgba(0, 0, 0, 0.2);
+  --hud-focus-shadow: 0 0 0 3px rgba(235, 217, 255, 0.1);
+  --hud-text: #fffdf4;
+  --hud-muted: #9e9b93;
+  --hud-caret: #ebd9ff;
+  --hud-mark: #ebd9ff;
+  --hud-dot: #ffae5c;
+  --hud-dot-working: #ffc2f0;
+  --hud-dot-error: #ffb0a0;
+  --hud-icon: #9e9b93;
+  --hud-icon-hover-bg: rgba(255, 253, 244, 0.08);
+  --hud-icon-hover-text: #fffdf4;
+  --hud-icon-active-bg: rgba(255, 253, 244, 0.13);
+  --hud-key-bg: rgba(255, 253, 244, 0.07);
+  --hud-key-line: rgba(255, 253, 244, 0.14);
+  --hud-key-text: rgba(255, 253, 244, 0.76);
+  --hud-key-rose-bg: rgba(255, 194, 240, 0.08);
+  --hud-key-rose-line: rgba(255, 194, 240, 0.24);
+  --hud-key-rose-text: #ffc2f0;
+  --hud-eyebrow: rgba(255, 253, 244, 0.52);
+  --hud-eyebrow-working: #ebd9ff;
+  --hud-eyebrow-error: #f3b8c2;
+  --hud-send-bg: #ebd9ff;
+  --hud-send-text: #1b1a18;
+  --hud-send-border: rgba(0, 0, 0, 0.16);
+  --hud-send-hover: #f4e8ff;
+  --hud-send-disabled-bg: #2b2a27;
+  --hud-send-disabled-text: #6d6a62;
+  --hud-stop-bg: #fffdf4;
+  --hud-stop-text: #1b1a18;
+  --hud-stop-border: rgba(0, 0, 0, 0.14);
+  --hud-stop-hover: #ffffff;
+  --hud-wave: #fffdf4;
+  --hud-error-border: rgba(224, 157, 163, 0.5);
+  --hud-focus: #ebd9ff;
+  --wave-warm: var(--apricot);
+
+  color-scheme: dark;
+}
+
+@property --rim-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}

@@ -1,0 +1,792 @@
+/* ============================================================================
+   Palette — an ink HUD command capsule that opens into a warm paper answer card
+   ========================================================================== */
+
+.palette-stage {
+  width: 720px;
+  max-width: 100vw;
+  padding: 12px 20px 36px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+
+/* ---- Ink HUD capsule ------------------------------------------------------- */
+
+.hud {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 10px 10px 16px;
+  box-sizing: border-box;
+  color: var(--hud-text);
+  background: var(--hud-bg);
+  border: var(--hud-border-width) solid var(--hud-border);
+  border-radius: var(--radius-hud);
+  box-shadow: var(--hud-shadow), inset 0 1px 0 var(--hud-inset);
+  animation: hud-in 180ms var(--ease-hud) both;
+}
+
+.hud--idle:focus-within {
+  border-color: var(--hud-border-focus);
+  box-shadow: var(--hud-focus-shadow), var(--hud-shadow), inset 0 1px 0 var(--hud-inset);
+}
+
+.hud--answer,
+.hud--error {
+  padding: 11px 14px 11px 16px;
+  min-height: 64px;
+}
+
+.hud--error {
+  border-color: var(--hud-error-border);
+}
+
+/* The gradient rim is Wiri's only gradient and appears only while thinking. */
+.hud--working {
+  border: 1.5px solid transparent;
+  background: linear-gradient(var(--hud-bg), var(--hud-bg)) padding-box, var(--rim-gradient)
+    border-box;
+  animation: hud-in 180ms var(--ease-hud) both, rim-spin 3.8s linear infinite;
+}
+
+@keyframes rim-spin {
+  to {
+    --rim-angle: 360deg;
+  }
+}
+
+@keyframes hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hud__mark {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: var(--hud-mark);
+  cursor: grab;
+}
+
+.hud__mark:active {
+  cursor: grabbing;
+}
+
+.hud__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  max-height: 128px;
+  margin: 0;
+  padding: 7px 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--hud-text);
+  font-family: var(--font-sans);
+  font-size: 16.5px;
+  font-weight: 500;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+  caret-color: var(--hud-caret);
+}
+
+.hud__input::placeholder {
+  color: var(--hud-muted);
+  font-weight: 450;
+  opacity: 1;
+}
+
+.hud__input::selection {
+  background: var(--iris);
+  color: var(--ink-on-iris);
+}
+
+.hud__input:focus-visible {
+  outline: none;
+}
+
+.hud__controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-icon-button {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hud-icon);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.hud-icon-button:hover {
+  background: var(--hud-icon-hover-bg);
+  color: var(--hud-icon-hover-text);
+}
+
+.hud-icon-button:active {
+  background: var(--hud-icon-active-bg);
+}
+
+.hud-key {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-keycap);
+  border: 1px solid var(--hud-key-line);
+  background: var(--hud-key-bg);
+  color: var(--hud-key-text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.hud-key--rose {
+  color: var(--hud-key-rose-text);
+  border-color: var(--hud-key-rose-line);
+  background: var(--hud-key-rose-bg);
+}
+
+.hud__send {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--hud-send-border);
+  background: var(--hud-send-bg);
+  color: var(--hud-send-text);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, transform 120ms ease-out, color 120ms ease-out;
+}
+
+.hud__send:hover:not(:disabled) {
+  background: var(--hud-send-hover);
+  transform: translateY(-1px);
+}
+
+.hud__send:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.hud__send:disabled {
+  background: var(--hud-send-disabled-bg);
+  border-color: transparent;
+  color: var(--hud-send-disabled-text);
+  cursor: default;
+}
+
+.hud__title-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: grab;
+}
+
+.hud__title-wrap:active {
+  cursor: grabbing;
+}
+
+.hud__eyebrow {
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.35;
+  color: var(--hud-eyebrow);
+  white-space: nowrap;
+}
+
+.hud--working .hud__eyebrow {
+  color: var(--hud-eyebrow-working);
+}
+
+.hud--error .hud__eyebrow {
+  color: var(--hud-eyebrow-error);
+}
+
+.hud__title {
+  display: block;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.16;
+  letter-spacing: -0.008em;
+  color: var(--hud-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud__stop {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--hud-stop-border);
+  background: var(--hud-stop-bg);
+  color: var(--hud-stop-text);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, transform 120ms ease-out, opacity 120ms ease-out;
+}
+
+.hud__stop:hover:not(:disabled) {
+  background: var(--hud-stop-hover);
+  transform: scale(1.04);
+}
+
+.hud__stop:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.hud__stop:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+/* ---- Waveform (working / writing status only) ------------------------------ */
+
+.waveform {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 22px;
+  width: 32px;
+}
+
+.waveform__bar {
+  width: 2px;
+  border-radius: 999px;
+  background: var(--hud-wave);
+  transform-origin: center;
+  animation: wave 1s ease-in-out infinite;
+  opacity: 0.92;
+}
+
+.waveform--cream .waveform__bar {
+  background: var(--hud-wave);
+}
+
+.waveform--warm .waveform__bar {
+  background: var(--wave-warm);
+}
+
+.waveform--compact {
+  height: 14px;
+  width: auto;
+  gap: 2.5px;
+}
+
+.waveform--compact .waveform__bar {
+  width: 2px;
+}
+
+.waveform.is-paused .waveform__bar {
+  animation-play-state: paused;
+  opacity: 0.42;
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.36);
+    opacity: 0.52;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+/* ---- Warm paper answer / notice card --------------------------------------- */
+
+.paper-card {
+  position: relative;
+  width: 100%;
+  margin-top: 10px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-paper);
+  box-shadow: var(--shadow-paper);
+  animation: paper-in 240ms var(--ease-out) both;
+  transition: border-color 160ms ease-out, box-shadow 180ms ease-out;
+}
+
+.paper-card.is-editing {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--iris-soft), var(--shadow-paper);
+}
+
+.paper-card--error {
+  border-color: var(--error-line);
+}
+
+@keyframes paper-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.paper-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 12px 14px 6px 24px;
+  cursor: grab;
+  user-select: none;
+}
+
+.paper-head:active {
+  cursor: grabbing;
+}
+
+.paper-head__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.paper-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  line-height: 1.3;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.paper-eyebrow__mark {
+  color: var(--ink);
+}
+
+.paper-eyebrow--error {
+  color: var(--wine);
+}
+
+.paper-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.paper-chip--edited {
+  background: var(--hover);
+  color: var(--ink-2);
+}
+
+.paper-chip--saved {
+  background: var(--mint);
+  color: var(--mint-ink);
+  animation: chip-in 160ms ease-out both;
+}
+
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.paper-edit-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--apricot);
+}
+
+.paper-head__actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.paper-writing {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 6px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.paper-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out, opacity 120ms ease-out;
+}
+
+.paper-copy:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.paper-copy:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.paper-copy.is-success,
+.paper-copy.is-success:hover:not(:disabled) {
+  background: var(--pine);
+  color: var(--on-pine);
+}
+
+.paper-copy.is-error {
+  background: var(--wine-soft);
+  color: var(--wine);
+}
+
+.paper-copy__icon {
+  display: grid;
+  place-items: center;
+}
+
+.paper-icon-button {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.paper-icon-button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.paper-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out,
+    transform 120ms ease-out, opacity 120ms ease-out;
+}
+
+.paper-action:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.paper-action:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.paper-action:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.paper-action--soft {
+  background: var(--hover);
+}
+
+.paper-action--soft:hover:not(:disabled) {
+  background: var(--hover-strong);
+}
+
+.paper-action--primary {
+  padding: 0 13px;
+  background: var(--iris);
+  border-color: var(--primary-border);
+  color: var(--ink-on-iris);
+}
+
+.paper-action--primary:hover:not(:disabled) {
+  background: var(--iris-hover);
+}
+
+.paper-action--primary:disabled {
+  background: var(--iris);
+  border-color: var(--ink-3);
+  opacity: 0.5;
+}
+
+/* ---- Paper body ------------------------------------------------------------ */
+
+.paper-body-wrap {
+  position: relative;
+}
+
+.paper-fade {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  left: 1px;
+  height: 20px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--card) 82%);
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+
+.paper-card.is-editing .paper-fade {
+  opacity: 0;
+}
+
+.paper-body {
+  max-height: 436px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 24px 20px;
+}
+
+.paper-body.is-editing {
+  max-height: none;
+  overflow: visible;
+  padding: 4px 24px 16px;
+}
+
+.paper-body--error {
+  padding: 2px 24px 20px;
+}
+
+.answer-content {
+  margin: 0 -8px;
+  padding: 4px 8px 6px;
+  border-radius: 10px;
+  cursor: text;
+}
+
+.answer-content.is-streaming {
+  cursor: default;
+}
+
+.answer-editor {
+  display: block;
+  width: 100%;
+  min-height: 176px;
+  max-height: 432px;
+  margin: 0;
+  padding: 2px 0 4px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  font-weight: 450;
+  line-height: 1.6;
+  letter-spacing: -0.002em;
+  caret-color: var(--ink);
+  overflow-y: auto;
+  box-shadow: none;
+}
+
+.answer-editor:focus-visible {
+  outline: none;
+}
+
+.answer-editor::selection {
+  background: var(--iris);
+  color: var(--ink-on-iris);
+}
+
+/* ---- Paper footer ---------------------------------------------------------- */
+
+.paper-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px 9px 24px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.paper-foot--error {
+  padding-left: 16px;
+}
+
+.paper-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.paper-hint > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.paper-hint .dot {
+  color: var(--ink-4);
+  margin: 0 1px;
+}
+
+.paper-hint .plus {
+  color: var(--ink-3);
+  font-size: 10px;
+  margin: 0 1px;
+}
+
+.paper-aa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.paper-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--well);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.paper-foot__actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---- Error notice ---------------------------------------------------------- */
+
+.error-title {
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+
+.error-message {
+  margin: 0;
+  max-width: 58ch;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 450;
+  line-height: 1.6;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}

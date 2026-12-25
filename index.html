@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231b1a18'/%3E%3Cpath d='M16 22c0 12 6 19 14 19 6 0 9-6 8-12-2-6-9-6-11 0-2 7 4 14 13 13 5-1 8-6 8-14' fill='none' stroke='%23ebd9ff' stroke-width='6' stroke-linecap='round'/%3E%3Ccircle cx='48' cy='19' r='4' fill='%23ffae5c'/%3E%3C/svg%3E" />
+    <title>Wiri</title>
+    <style>
+      /* Painted before the bundle loads so the transparent window never flashes white. */
+      html,
+      body,
+      #root {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
