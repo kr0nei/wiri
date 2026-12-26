@@ -13,6 +13,7 @@ use crate::usage::{TokenUsage, UsageStore, UsageSummary};
 #[serde(rename_all = "lowercase")]
 pub enum ViewMode {
     Palette,
+    Answer,
     Settings,
 }
 

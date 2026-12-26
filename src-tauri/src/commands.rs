@@ -249,6 +249,17 @@ pub fn cancel_request(state: State<'_, AppState>, request_id: String) -> bool {
     state.cancel_request(&request_id)
 }
 
+/// Keeps the answer card open when focus moves to another window. Only active in answer mode, so
+/// opening Settings (which sets its own mode) is never overwritten.
+#[tauri::command]
+pub fn set_answer_open(state: State<'_, AppState>, open: bool) {
+    if open {
+        state.set_mode(ViewMode::Answer);
+    } else if state.mode() == ViewMode::Answer {
+        state.set_mode(ViewMode::Palette);
+    }
+}
+
 #[tauri::command]
 pub fn hide_window(app: AppHandle) {
     windows::hide_window(&app);

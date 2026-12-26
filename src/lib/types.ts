@@ -2,7 +2,7 @@ export type Provider = "openai" | "anthropic" | "openai_compatible";
 export type Verbosity = "concise" | "balanced" | "detailed";
 export type Effort = "auto" | "low" | "medium" | "high";
 export type Theme = "light" | "dark";
-export type ViewMode = "palette" | "settings";
+export type ViewMode = "palette" | "answer" | "settings";
 
 export interface Settings {
   provider: Provider;
@@ -11,6 +11,7 @@ export interface Settings {
   systemPrompt: string;
   verbosity: Verbosity;
   effort: Effort;
+  backgroundAnswers: boolean;
   temperature: number;
   theme: Theme;
   hotkey: string;

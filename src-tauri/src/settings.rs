@@ -125,6 +125,9 @@ pub struct Settings {
     pub system_prompt: String,
     pub verbosity: Verbosity,
     pub effort: Effort,
+    /// Off (default): wait in the palette and show the answer inline. On: close immediately and
+    /// notify when the answer is ready.
+    pub background_answers: bool,
     pub temperature: f32,
     pub theme: Theme,
     pub hotkey: String,
@@ -140,6 +143,7 @@ impl Default for Settings {
             system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
             verbosity: Verbosity::Balanced,
             effort: Effort::Auto,
+            background_answers: false,
             temperature: DEFAULT_TEMPERATURE,
             theme: Theme::Light,
             hotkey: DEFAULT_HOTKEY.to_string(),
@@ -309,7 +313,11 @@ mod tests {
         assert!(json.contains("\"systemPrompt\""));
         assert!(json.contains("\"theme\": \"light\""));
         assert!(json.contains("\"effort\": \"auto\""));
+        assert!(json.contains("\"backgroundAnswers\": false"));
         assert_eq!(Settings::from_json_str(&json).unwrap(), defaults);
+
+        let bg = Settings::from_json_str(r#"{"backgroundAnswers":true}"#).unwrap();
+        assert!(bg.background_answers);
     }
 
     #[test]
@@ -360,6 +368,7 @@ mod tests {
         assert_eq!(parsed.temperature, DEFAULT_TEMPERATURE);
         assert_eq!(parsed.system_prompt, DEFAULT_SYSTEM_PROMPT);
         assert!(!parsed.launch_at_login);
+        assert!(!parsed.background_answers);
     }
 
     #[test]

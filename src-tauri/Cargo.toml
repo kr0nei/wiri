@@ -1,6 +1,6 @@
 [package]
 name = "wiri"
-version = "0.3.1"
+version = "0.4.0"
 description = "Wiri — a fast, private, keyboard-first desktop AI assistant."
 authors = ["Wiri"]
 edition = "2021"

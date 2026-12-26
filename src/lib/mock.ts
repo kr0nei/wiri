@@ -51,6 +51,7 @@ let settings: Settings = {
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   verbosity: "balanced",
   effort: "auto",
+  backgroundAnswers: false,
   temperature: 0.4,
   theme: "light",
   hotkey: "Ctrl+Shift+Space",
@@ -122,7 +123,7 @@ function info(): SettingsInfo {
     keysConfigured: { ...keys },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.3.1",
+    version: "0.4.0",
   };
 }
 
@@ -418,6 +419,11 @@ const mock: Bridge = {
         return respond(undefined);
       case "set_palette_height":
         document.documentElement.dataset.paletteHeight = String(Math.ceil(Number(args.height)));
+        return respond(undefined);
+      case "set_answer_open":
+        (
+          window as unknown as { __wiriLastSetAnswerOpen?: boolean }
+        ).__wiriLastSetAnswerOpen = Boolean(args.open);
         return respond(undefined);
       case "copy_text":
         mockCopy(String(args.text ?? ""));

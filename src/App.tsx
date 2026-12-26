@@ -70,6 +70,8 @@ export default function App() {
         keep(
           await bridge.listen(EVENT_WINDOW_HIDDEN, () => {
             // Reset immediately while hidden so stale answers can never flash on re-summon.
+            setAnswerEntry(null);
+            setView("palette");
             setPaletteKey((key) => key + 1);
           }),
         );

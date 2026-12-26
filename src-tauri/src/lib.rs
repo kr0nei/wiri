@@ -81,6 +81,7 @@ pub fn run() {
             commands::ask,
             commands::ask_in_background,
             commands::cancel_request,
+            commands::set_answer_open,
             commands::hide_window,
             commands::open_settings,
             commands::close_settings,

@@ -1249,6 +1249,33 @@ export function SettingsView() {
 
                       <div className="well-row">
                         <div className="well-row__text">
+                          <span className="field-label" id="background-answers-label">
+                            Background answers
+                          </span>
+                          <p className="field-hint">
+                            {form.backgroundAnswers
+                              ? "Closes the input as soon as you press Enter and sends a Windows notification when the answer is ready. Click the notification to reopen the answer card."
+                              : "Waits in the palette and streams the answer inline. The answer card ignores outside clicks; close it with the X button or Esc."}
+                          </p>
+                        </div>
+                        <div className="well-row__control well-row__control--end">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={form.backgroundAnswers}
+                            aria-labelledby="background-answers-label"
+                            className={`switch${form.backgroundAnswers ? " is-on" : ""}`}
+                            onClick={() =>
+                              updateForm("backgroundAnswers", !form.backgroundAnswers)
+                            }
+                          >
+                            <span className="switch__thumb" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="well-row">
+                        <div className="well-row__text">
                           <label className="field-label" htmlFor="temperature-input">
                             Temperature
                           </label>

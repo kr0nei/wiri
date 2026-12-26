@@ -214,8 +214,9 @@ pub fn open_answer(app: &AppHandle, history_id: Option<&str>) {
         return;
     };
 
-    // Palette mode keeps the answer card's original click-away/blur dismissal and hotkey toggle.
-    state.set_mode(ViewMode::Palette);
+    // Answer mode ignores window blur so clicking away does not close the answer; the explicit X
+    // (or Esc / the hotkey) dismisses it.
+    state.set_mode(ViewMode::Answer);
     let anchor = active_anchor(&window);
     state.set_anchor(Some(anchor));
 
@@ -232,7 +233,7 @@ pub fn open_answer(app: &AppHandle, history_id: Option<&str>) {
 /// Called by the frontend whenever the card's measured height changes.
 pub fn resize_palette(app: &AppHandle, height: f64) {
     let state = app.state::<AppState>();
-    if state.mode() != ViewMode::Palette {
+    if !matches!(state.mode(), ViewMode::Palette | ViewMode::Answer) {
         return;
     }
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
@@ -314,7 +315,7 @@ pub fn on_hotkey(app: &AppHandle) {
     let state = app.state::<AppState>();
     let visible = window.is_visible().unwrap_or(false);
     match (visible, state.mode()) {
-        (true, ViewMode::Palette) => hide_window(app),
+        (true, ViewMode::Palette | ViewMode::Answer) => hide_window(app),
         (true, ViewMode::Settings) => bring_to_front(&window, app, false),
         (false, _) => summon_palette(app),
     }
@@ -333,13 +334,14 @@ pub fn on_tray_left_click(app: &AppHandle) {
         return;
     }
     match (visible, state.mode()) {
-        (true, ViewMode::Palette) => hide_window(app),
+        (true, ViewMode::Palette | ViewMode::Answer) => hide_window(app),
         (true, ViewMode::Settings) => bring_to_front(&window, app, false),
         (false, _) => summon_palette(app),
     }
 }
 
-/// Window focus loss = click outside. Only palette mode auto-hides; settings stay open.
+/// Window focus loss = click outside. Only palette mode auto-hides; answer cards and settings stay
+/// open until dismissed explicitly (X, Esc, hotkey/tray toggle).
 pub fn on_window_blur(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.is_quitting() || state.mode() != ViewMode::Palette || state.in_focus_grace() {

@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Check, CircleAlert, Copy, LoaderCircle, Pencil, Plus, RefreshCw } from "lucide-react";
+import { Check, CircleAlert, Copy, LoaderCircle, Pencil, Plus, RefreshCw, X } from "lucide-react";
 
 import { bridge, copyTextToClipboard } from "../lib/bridge";
 import { extractErrorMessage } from "../lib/errors";
@@ -304,10 +304,6 @@ export function AnswerView({ entry }: AnswerViewProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [editing, cancelEditing, hideWindow, openSettings, copyAnswer, beginEditing]);
 
-  const handleBackdropMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) hideWindow();
-  };
-
   const startDrag = (event: ReactMouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
@@ -358,7 +354,6 @@ export function AnswerView({ entry }: AnswerViewProps) {
     <div
       className={`palette-stage palette-stage--answer${editing ? " is-editing" : ""}`}
       ref={stageRef}
-      onMouseDown={handleBackdropMouseDown}
     >
       <div className="hud hud--answer" onMouseDown={startDrag}>
         <div className="hud__mark" aria-hidden="true">
@@ -448,6 +443,15 @@ export function AnswerView({ entry }: AnswerViewProps) {
                 )}
               </button>
             )}
+            <button
+              type="button"
+              className="paper-icon-button"
+              onClick={hideWindow}
+              title="Close (Esc)"
+              aria-label="Close answer"
+            >
+              <X size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
           </div>
         </header>
 
