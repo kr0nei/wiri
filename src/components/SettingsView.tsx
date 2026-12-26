@@ -12,15 +12,19 @@ import {
   Cable,
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleAlert,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
+  History,
   KeyRound,
   Keyboard,
   LoaderCircle,
   Moon,
   Palette,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -29,17 +33,20 @@ import {
   X,
 } from "lucide-react";
 
-import { bridge } from "../lib/bridge";
+import { bridge, copyTextToClipboard } from "../lib/bridge";
 import { extractErrorMessage } from "../lib/errors";
+import { filterHistory, formatHistoryDate } from "../lib/history";
 import { keyPlaceholder, settingsEqual, withProvider } from "../lib/settings";
 import {
   DEFAULT_HOTKEY,
   DEFAULT_SYSTEM_PROMPT,
   EVENT_AUTOSTART_CHANGED,
+  MAX_HISTORY_ENTRIES,
   MAX_SYSTEM_PROMPT_CHARS,
   PROVIDERS,
   providerMeta,
   type AutostartChanged,
+  type HistoryEntry,
   type Provider,
   type Settings,
   type SettingsInfo,
@@ -47,9 +54,10 @@ import {
   type Verbosity,
 } from "../lib/types";
 import { HotkeyRecorder } from "./HotkeyRecorder";
+import { MarkdownView } from "./MarkdownView";
 import { WiriMark } from "./WiriMark";
 
-const SECTION_IDS = ["provider", "appearance", "answers", "shortcut"] as const;
+const SECTION_IDS = ["provider", "appearance", "answers", "history", "shortcut"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 
 const THEME_OPTIONS: { id: Theme; label: string; description: string; icon: typeof Sun }[] = [
@@ -97,6 +105,12 @@ function formatTemperature(value: number): string {
   return value.toFixed(2);
 }
 
+/** Compact label for per-entry history buttons so long questions stay readable to screen readers. */
+function historyEntryLabel(query: string): string {
+  const compact = query.replace(/\s+/g, " ").trim();
+  return compact.length > 80 ? `${compact.slice(0, 77)}…` : compact;
+}
+
 function SettingsSkeleton() {
   return (
     <div
@@ -106,6 +120,8 @@ function SettingsSkeleton() {
     >
       <aside className="settings-aside">
         <div className="skeleton skeleton--eyebrow" />
+        <div className="skeleton skeleton--nav" />
+        <div className="skeleton skeleton--nav" />
         <div className="skeleton skeleton--nav" />
         <div className="skeleton skeleton--nav" />
         <div className="skeleton skeleton--nav" />
@@ -146,10 +162,21 @@ export function SettingsView() {
   const [autostartNotice, setAutostartNotice] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SectionId>("provider");
 
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyActionError, setHistoryActionError] = useState<string | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
+  const [expandedHistory, setExpandedHistory] = useState<Set<string>>(new Set());
+  const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState<string | null>(null);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollLockRef = useRef(0);
   const recordingRef = useRef(false);
   const savedTimerRef = useRef<number | null>(null);
+  const copyHistoryTimerRef = useRef<number | null>(null);
 
   const handleRecordingChange = useCallback((recording: boolean) => {
     recordingRef.current = recording;
@@ -183,6 +210,30 @@ export function SettingsView() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // History loads independently so a history read error never blocks Settings itself.
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const entries = await bridge.invoke<HistoryEntry[]>("get_history");
+      setHistory(entries);
+    } catch (error) {
+      setHistoryError(extractErrorMessage(error, "Wiri couldn't load your history."));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
+  useEffect(() => {
+    return () => {
+      if (copyHistoryTimerRef.current !== null) window.clearTimeout(copyHistoryTimerRef.current);
+    };
+  }, []);
 
   // Escape hides the settings window, unless the shortcut recorder is capturing keys.
   useEffect(() => {
@@ -335,6 +386,82 @@ export function SettingsView() {
     setKeySaveError(null);
   };
 
+  const toggleHistoryEntry = (id: string) => {
+    setExpandedHistory((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCopyHistory = async (entry: HistoryEntry) => {
+    setHistoryActionError(null);
+    const ok = await copyTextToClipboard(entry.answer);
+    if (copyHistoryTimerRef.current !== null) {
+      window.clearTimeout(copyHistoryTimerRef.current);
+      copyHistoryTimerRef.current = null;
+    }
+    if (ok) {
+      setCopiedHistoryId(entry.id);
+      copyHistoryTimerRef.current = window.setTimeout(() => {
+        setCopiedHistoryId(null);
+        copyHistoryTimerRef.current = null;
+      }, 1800);
+    } else {
+      setCopiedHistoryId(null);
+      setHistoryActionError("Couldn't copy to the clipboard. Open the entry and select its text instead.");
+    }
+  };
+
+  const handleDeleteHistoryEntry = async (id: string) => {
+    if (historyBusy) return;
+    setHistoryBusy(id);
+    setHistoryActionError(null);
+    try {
+      const next = await bridge.invoke<HistoryEntry[]>("delete_history_entry", { id });
+      setHistory(next);
+      setExpandedHistory((previous) => {
+        if (!previous.has(id)) return previous;
+        const copy = new Set(previous);
+        copy.delete(id);
+        return copy;
+      });
+      setCopiedHistoryId((current) => (current === id ? null : current));
+      if (next.length === 0) {
+        setConfirmClearHistory(false);
+        setHistoryFilter("");
+      }
+      // Deleting an entry can shrink the page without firing a scroll event; resync the nav.
+      window.requestAnimationFrame(syncActiveSection);
+    } catch (error) {
+      setHistoryActionError(
+        extractErrorMessage(error, "Wiri couldn't delete that history entry."),
+      );
+    } finally {
+      setHistoryBusy(null);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    if (historyBusy) return;
+    setHistoryBusy("clear");
+    setHistoryActionError(null);
+    try {
+      await bridge.invoke("clear_history");
+      setHistory([]);
+      setExpandedHistory(new Set());
+      setCopiedHistoryId(null);
+      setConfirmClearHistory(false);
+      setHistoryFilter("");
+      window.requestAnimationFrame(syncActiveSection);
+    } catch (error) {
+      setHistoryActionError(extractErrorMessage(error, "Wiri couldn't clear your history."));
+    } finally {
+      setHistoryBusy(null);
+    }
+  };
+
   const hideSettingsWindow = () => {
     void bridge.invoke("hide_window").catch((error) => {
       setSaveError(extractErrorMessage(error, "Wiri couldn't close the window."));
@@ -370,15 +497,9 @@ export function SettingsView() {
     target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   };
 
-  const handleScroll = () => {
-    if (Date.now() < scrollLockRef.current) return;
+  const syncActiveSection = () => {
     const container = scrollRef.current;
     if (!container) return;
-    // Near the bottom the last section can never reach the top probe; select it explicitly.
-    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 8) {
-      setActiveSection(SECTION_IDS[SECTION_IDS.length - 1]);
-      return;
-    }
     const containerTop = container.getBoundingClientRect().top;
     const probe = Math.min(200, container.clientHeight * 0.35);
     let current: SectionId = "provider";
@@ -388,13 +509,30 @@ export function SettingsView() {
       const relativeTop = element.getBoundingClientRect().top - containerTop;
       if (relativeTop <= probe) current = id;
     }
+    // The final section may never reach the top probe when the content is short. Only promote
+    // it near the bottom when its heading is actually in the upper half of the viewport.
+    const atBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 8;
+    if (atBottom) {
+      const lastId = SECTION_IDS[SECTION_IDS.length - 1];
+      const last = document.getElementById(lastId);
+      if (last) {
+        const relativeTop = last.getBoundingClientRect().top - containerTop;
+        if (relativeTop <= container.clientHeight * 0.55) current = lastId;
+      }
+    }
     setActiveSection(current);
+  };
+
+  const handleScroll = () => {
+    if (Date.now() < scrollLockRef.current) return;
+    syncActiveSection();
   };
 
   const meta = form ? providerMeta(form.provider) : PROVIDERS[0];
   const keyConfigured = Boolean(form && info?.keysConfigured[form.provider]);
   const selectedVerbosity =
     VERBOSITY_OPTIONS.find((option) => option.id === form?.verbosity) ?? VERBOSITY_OPTIONS[1];
+  const visibleHistory = filterHistory(history, historyFilter);
 
   const saveStatus = (() => {
     if (saveError) {
@@ -509,6 +647,15 @@ export function SettingsView() {
                 </button>
                 <button
                   type="button"
+                  className={`settings-nav__item${activeSection === "history" ? " is-active" : ""}`}
+                  onClick={() => scrollToSection("history")}
+                  aria-current={activeSection === "history" ? "true" : undefined}
+                >
+                  <History size={17} strokeWidth={1.8} aria-hidden="true" />
+                  <span>History</span>
+                </button>
+                <button
+                  type="button"
                   className={`settings-nav__item${activeSection === "shortcut" ? " is-active" : ""}`}
                   onClick={() => scrollToSection("shortcut")}
                   aria-current={activeSection === "shortcut" ? "true" : undefined}
@@ -536,7 +683,7 @@ export function SettingsView() {
                   Back to Wiri
                 </button>
                 <div className="aside-version">
-                  <span>Wiri v0.1.0</span>
+                  <span>Wiri v{info.version}</span>
                   <span className="aside-version__dot" aria-hidden="true" />
                   <span>Windows</span>
                 </div>
@@ -1028,6 +1175,255 @@ export function SettingsView() {
                         </div>
                       </div>
                     </div>
+                  </section>
+
+                  {/* ------------------------------------------------------------------ History */}
+                  <section id="history" className="settings-section" aria-labelledby="history-heading">
+                    <div className="section-heading section-heading--split">
+                      <div>
+                        <h2 id="history-heading">History</h2>
+                        <p>Your recent questions and answers, saved locally on this PC.</p>
+                      </div>
+                      {!historyLoading && !historyError && history.length > 0 && (
+                        <div className="history-heading__actions">
+                          {confirmClearHistory ? (
+                            <>
+                              <span className="history-confirm">
+                                Delete all {history.length}?
+                              </span>
+                              <button
+                                type="button"
+                                className="text-button text-button--danger"
+                                onClick={() => void handleClearHistory()}
+                                disabled={historyBusy !== null}
+                              >
+                                {historyBusy === "clear" ? (
+                                  <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />
+                                )}
+                                Delete all
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => setConfirmClearHistory(false)}
+                                disabled={historyBusy === "clear"}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="link-button link-button--danger"
+                              onClick={() => {
+                                setHistoryActionError(null);
+                                setConfirmClearHistory(true);
+                              }}
+                            >
+                              Clear all
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="well history-well">
+                      {historyLoading && (
+                        <div className="history-empty" role="status">
+                          Loading history…
+                        </div>
+                      )}
+
+                      {!historyLoading && historyError && (
+                        <div className="history-empty history-empty--error" role="alert">
+                          <CircleAlert size={20} strokeWidth={1.8} aria-hidden="true" />
+                          <span>{historyError}</span>
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => void loadHistory()}
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      )}
+
+                      {!historyLoading && !historyError && history.length === 0 && (
+                        <div className="history-empty">
+                          <History size={22} strokeWidth={1.6} aria-hidden="true" />
+                          <strong>No history yet</strong>
+                          <span>Completed questions and answers will appear here.</span>
+                        </div>
+                      )}
+
+                      {!historyLoading && !historyError && history.length > 0 && (
+                        <>
+                          <div className="history-toolbar">
+                            <div className="input-shell history-search">
+                              <Search
+                                size={15}
+                                strokeWidth={1.8}
+                                aria-hidden="true"
+                                className="input-shell__icon"
+                              />
+                              <input
+                                type="search"
+                                value={historyFilter}
+                                onChange={(event) => setHistoryFilter(event.target.value)}
+                                placeholder="Search questions and answers…"
+                                aria-label="Search history"
+                                autoComplete="off"
+                                spellCheck={false}
+                              />
+                              {historyFilter && (
+                                <button
+                                  type="button"
+                                  className="input-icon-button"
+                                  onClick={() => setHistoryFilter("")}
+                                  aria-label="Clear history search"
+                                  title="Clear search"
+                                >
+                                  <X size={14} strokeWidth={2} aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                            <span className="history-count">
+                              {visibleHistory.length === history.length
+                                ? `${history.length} ${history.length === 1 ? "entry" : "entries"}`
+                                : `${visibleHistory.length} of ${history.length}`}
+                            </span>
+                          </div>
+
+                          {historyActionError && (
+                            <p
+                              className="inline-feedback inline-feedback--error history-action-error"
+                              role="alert"
+                            >
+                              <CircleAlert size={14} strokeWidth={2.1} aria-hidden="true" />
+                              {historyActionError}
+                            </p>
+                          )}
+
+                          {visibleHistory.length === 0 ? (
+                            <div className="history-empty history-empty--filter">
+                              <span>No entries match “{historyFilter.trim()}”.</span>
+                              <button
+                                type="button"
+                                className="link-button"
+                                onClick={() => setHistoryFilter("")}
+                              >
+                                Clear search
+                              </button>
+                            </div>
+                          ) : (
+                            <ul className="history-list">
+                              {visibleHistory.map((entry) => {
+                                const expanded = expandedHistory.has(entry.id);
+                                const copied = copiedHistoryId === entry.id;
+                                const busy = historyBusy === entry.id;
+                                const label = historyEntryLabel(entry.query);
+                                return (
+                                  <li
+                                    key={entry.id}
+                                    className={`history-item${expanded ? " is-open" : ""}`}
+                                  >
+                                    <div className="history-item__row">
+                                      <button
+                                        type="button"
+                                        className="history-item__toggle"
+                                        onClick={() => toggleHistoryEntry(entry.id)}
+                                        aria-expanded={expanded}
+                                      >
+                                        <span
+                                          className="history-item__chevron"
+                                          aria-hidden="true"
+                                        >
+                                          <ChevronDown size={16} strokeWidth={2} />
+                                        </span>
+                                        <span className="history-item__summary">
+                                          <span className="history-item__query">
+                                            {entry.query}
+                                          </span>
+                                          <span className="history-item__meta">
+                                            <span>
+                                              {formatHistoryDate(
+                                                entry.updatedAt ?? entry.createdAt,
+                                              )}
+                                            </span>
+                                            {entry.updatedAt !== null && (
+                                              <>
+                                                <span className="dot" aria-hidden="true">
+                                                  ·
+                                                </span>
+                                                <span>Edited</span>
+                                              </>
+                                            )}
+                                          </span>
+                                        </span>
+                                      </button>
+                                      <div className="history-item__actions">
+                                        <button
+                                          type="button"
+                                          className={`history-icon-button${copied ? " is-success" : ""}`}
+                                          onClick={() => void handleCopyHistory(entry)}
+                                          title={copied ? "Copied" : "Copy answer"}
+                                          aria-label={
+                                            copied ? `Answer copied: ${label}` : `Copy answer: ${label}`
+                                          }
+                                        >
+                                          {copied ? (
+                                            <Check size={15} strokeWidth={2.5} aria-hidden="true" />
+                                          ) : (
+                                            <Copy size={15} strokeWidth={1.8} aria-hidden="true" />
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="history-icon-button history-icon-button--danger"
+                                          onClick={() => void handleDeleteHistoryEntry(entry.id)}
+                                          disabled={historyBusy !== null}
+                                          title="Delete entry"
+                                          aria-label={`Delete history entry: ${label}`}
+                                        >
+                                          {busy ? (
+                                            <LoaderCircle
+                                              size={15}
+                                              className="spin"
+                                              aria-hidden="true"
+                                            />
+                                          ) : (
+                                            <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
+                                          )}
+                                        </button>
+                                      </div>
+                                    </div>
+                                    {expanded && (
+                                      <div className="history-item__body">
+                                        <div className="history-item__answer">
+                                          <MarkdownView markdown={entry.answer} />
+                                        </div>
+                                      </div>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                          {historyBusy === "clear" && (
+                            <span className="sr-only" role="status">
+                              Clearing history…
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    <p className="field-hint history-footnote">
+                      Completed answers are saved automatically, and edits update their entry. Up to{" "}
+                      {MAX_HISTORY_ENTRIES} recent entries stay on this PC.
+                    </p>
                   </section>
 
                   {/* ------------------------------------------------------- Shortcut & startup */}

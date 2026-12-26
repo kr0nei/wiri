@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
+use crate::history::{HistoryEntry, HistoryStore};
 use crate::settings::Settings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -33,6 +34,7 @@ pub struct MonitorAnchor {
 
 pub struct AppState {
     settings: Mutex<Settings>,
+    history: Mutex<HistoryStore>,
     mode: Mutex<ViewMode>,
     active: Mutex<Option<ActiveRequest>>,
     anchor: Mutex<Option<MonitorAnchor>>,
@@ -56,9 +58,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    pub fn new(settings: Settings, http: reqwest::Client) -> Self {
+    pub fn new(settings: Settings, http: reqwest::Client, history: HistoryStore) -> Self {
         Self {
             settings: Mutex::new(settings),
+            history: Mutex::new(history),
             mode: Mutex::new(ViewMode::Palette),
             active: Mutex::new(None),
             anchor: Mutex::new(None),
@@ -78,6 +81,26 @@ impl AppState {
 
     pub fn replace_settings(&self, next: Settings) -> Settings {
         std::mem::replace(&mut *lock(&self.settings), next)
+    }
+
+    pub fn history_entries(&self) -> Vec<HistoryEntry> {
+        lock(&self.history).entries()
+    }
+
+    pub fn record_history(&self, id: &str, query: &str, answer: &str) -> Result<(), String> {
+        lock(&self.history).record(id, query, answer)
+    }
+
+    pub fn update_history_answer(&self, id: &str, answer: &str) -> Result<HistoryEntry, String> {
+        lock(&self.history).update_answer(id, answer)
+    }
+
+    pub fn delete_history_entry(&self, id: &str) -> Result<Vec<HistoryEntry>, String> {
+        lock(&self.history).delete(id)
+    }
+
+    pub fn clear_history(&self) -> Result<(), String> {
+        lock(&self.history).clear()
     }
 
     pub fn mode(&self) -> ViewMode {
@@ -186,7 +209,11 @@ mod tests {
     use super::*;
 
     fn test_state() -> AppState {
-        AppState::new(Settings::default(), reqwest::Client::new())
+        AppState::new(
+            Settings::default(),
+            reqwest::Client::new(),
+            HistoryStore::in_memory(),
+        )
     }
 
     #[test]

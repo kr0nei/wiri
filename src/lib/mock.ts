@@ -14,10 +14,12 @@ import {
   EVENT_VIEW_CHANGED,
   EVENT_WINDOW_HIDDEN,
   DEFAULT_SYSTEM_PROMPT,
+  MAX_HISTORY_ENTRIES,
   type AskChunk,
   type AskError,
   type AskResult,
   type AutostartChanged,
+  type HistoryEntry,
   type Provider,
   type Settings,
   type SettingsInfo,
@@ -58,6 +60,7 @@ const keys: Record<Provider, boolean> = {
   openai_compatible: true,
 };
 
+let history: HistoryEntry[] = [];
 let activeAsk: { id: string; cancelled: boolean } | null = null;
 
 function info(): SettingsInfo {
@@ -66,6 +69,7 @@ function info(): SettingsInfo {
     keysConfigured: { ...keys },
     keyringAvailable: true,
     hotkeyError: null,
+    version: "0.2.0",
   };
 }
 
@@ -184,6 +188,16 @@ async function mockAsk(prompt: string, requestId: string): Promise<AskResult> {
     return { requestId, text: full, cancelled: true };
   }
   if (activeAsk === state) activeAsk = null;
+  history = [
+    {
+      id: requestId,
+      query: prompt.trim(),
+      answer: full,
+      createdAt: Date.now(),
+      updatedAt: null,
+    },
+    ...history.filter((entry) => entry.id !== requestId),
+  ].slice(0, MAX_HISTORY_ENTRIES);
   return { requestId, text: full, cancelled: false };
 }
 
@@ -258,6 +272,26 @@ const mock: Bridge = {
         keys[provider] = false;
         return respond(info());
       }
+      case "get_history":
+        return respond(history.map((entry) => ({ ...entry })));
+      case "update_history_answer": {
+        const id = String(args.id ?? "");
+        const answer = String(args.answer ?? "").trim();
+        if (!answer) throw "Answer can't be empty.";
+        const entry = history.find((item) => item.id === id);
+        if (!entry) throw "That history entry no longer exists.";
+        entry.answer = answer;
+        entry.updatedAt = Date.now();
+        return respond({ ...entry });
+      }
+      case "delete_history_entry": {
+        const id = String(args.id ?? "");
+        history = history.filter((entry) => entry.id !== id);
+        return respond(history.map((entry) => ({ ...entry })));
+      }
+      case "clear_history":
+        history = [];
+        return respond(undefined);
       case "ask":
         return respond(await mockAsk(String(args.prompt ?? ""), String(args.requestId ?? "")));
       case "cancel_request": {

@@ -72,6 +72,7 @@ export function PaletteView() {
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [answer, setAnswer] = useState("");
   const [originalAnswer, setOriginalAnswer] = useState("");
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<AskError | null>(null);
@@ -284,6 +285,7 @@ export function PaletteView() {
       setAnnouncement("");
       setAnswer("");
       setOriginalAnswer("");
+      setHistoryId(null);
       setSubmittedQuery(question);
       selectAllOnEditRef.current = false;
       setPhase("thinking");
@@ -303,6 +305,7 @@ export function PaletteView() {
         setStopping(false);
 
         if (result.cancelled) {
+          setHistoryId(null);
           setPhase("idle");
           setAnswer("");
           setSubmittedQuery("");
@@ -314,6 +317,8 @@ export function PaletteView() {
         setAnswer(result.text);
         setOriginalAnswer(result.text);
         setDraft(result.text);
+        // The backend saves the completed exchange under the same id as the request.
+        setHistoryId(result.requestId);
         setPhase("answer");
         setAnnouncement("Answer ready");
       } catch (err) {
@@ -321,6 +326,7 @@ export function PaletteView() {
         requestIdRef.current = null;
         clearStopTimer();
         setStopping(false);
+        setHistoryId(null);
         setError(normalizeAskError(err));
         setPhase("error");
       }
@@ -340,6 +346,7 @@ export function PaletteView() {
       if (requestIdRef.current !== id) return;
       requestIdRef.current = null;
       setStopping(false);
+      setHistoryId(null);
       setPhase("idle");
       setAnswer("");
       setSubmittedQuery("");
@@ -359,6 +366,7 @@ export function PaletteView() {
     setSubmittedQuery("");
     setAnswer("");
     setOriginalAnswer("");
+    setHistoryId(null);
     setEditing(false);
     setDraft("");
     setError(null);
@@ -379,6 +387,7 @@ export function PaletteView() {
     setSubmittedQuery("");
     setAnswer("");
     setOriginalAnswer("");
+    setHistoryId(null);
     setEditing(false);
     setDraft("");
     setError(null);
@@ -444,10 +453,16 @@ export function PaletteView() {
       setSavedFlash(true);
       setAnnouncement("Changes saved");
       savedTimerRef.current = window.setTimeout(() => setSavedFlash(false), 1800);
+      if (historyId) {
+        // Keep the saved history entry in sync with the edited answer.
+        void bridge
+          .invoke("update_history_answer", { id: historyId, answer: draft })
+          .catch((error) => console.warn("Wiri couldn't update history", error));
+      }
     } else {
       setAnnouncement("No changes to save");
     }
-  }, [editing, draft, answer, clearCopyTimer, clearSavedTimer]);
+  }, [editing, draft, answer, historyId, clearCopyTimer, clearSavedTimer]);
 
   const cancelEditing = useCallback(() => {
     if (!editing) return;

@@ -1020,11 +1020,19 @@ pub async fn ask(
     state.finish_request(&request_id);
 
     match result {
-        Ok(outcome) => Ok(AskResult {
-            request_id,
-            text: outcome.text,
-            cancelled: outcome.cancelled,
-        }),
+        Ok(outcome) => {
+            if !outcome.cancelled {
+                // History is a convenience layer: a disk error must never discard a good answer.
+                if let Err(err) = state.record_history(&request_id, &prompt, &outcome.text) {
+                    eprintln!("[wiri] Couldn't save answer to history: {err}");
+                }
+            }
+            Ok(AskResult {
+                request_id,
+                text: outcome.text,
+                cancelled: outcome.cancelled,
+            })
+        }
         Err(err) => Err(err),
     }
 }

@@ -26,6 +26,15 @@ export interface SettingsInfo {
   keysConfigured: KeysConfigured;
   keyringAvailable: boolean;
   hotkeyError: string | null;
+  version: string;
+}
+
+export interface HistoryEntry {
+  id: string;
+  query: string;
+  answer: string;
+  createdAt: number;
+  updatedAt: number | null;
 }
 
 export interface FrontendInit {
@@ -75,6 +84,7 @@ export const DEFAULT_SYSTEM_PROMPT =
   "You are Wiri, a thoughtful desktop assistant. Answer directly and helpfully.";
 export const MAX_PROMPT_CHARS = 12_000;
 export const MAX_SYSTEM_PROMPT_CHARS = 8_000;
+export const MAX_HISTORY_ENTRIES = 100;
 
 export interface ProviderMeta {
   id: Provider;

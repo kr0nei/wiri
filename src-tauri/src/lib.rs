@@ -1,4 +1,5 @@
 mod commands;
+mod history;
 mod hotkey;
 mod llm;
 mod secrets;
@@ -66,6 +67,10 @@ pub fn run() {
             commands::save_settings,
             commands::set_api_key,
             commands::clear_api_key,
+            commands::get_history,
+            commands::update_history_answer,
+            commands::delete_history_entry,
+            commands::clear_history,
             commands::frontend_ready,
             commands::ask,
             commands::cancel_request,
@@ -80,9 +85,10 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let loaded = Settings::load(&handle);
+            let history = history::HistoryStore::load(&handle);
             let http = llm::build_http_client().map_err(std::io::Error::other)?;
 
-            app.manage(AppState::new(loaded.clone(), http));
+            app.manage(AppState::new(loaded.clone(), http, history));
 
             // Register the persisted global shortcut. If another app already owns it, Wiri
             // still starts (tray works) and Settings shows the registration error.

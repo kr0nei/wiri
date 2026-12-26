@@ -3,6 +3,7 @@ use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::history::HistoryEntry;
 use crate::hotkey;
 use crate::llm::{self, AskError, AskResult};
 use crate::secrets;
@@ -29,6 +30,7 @@ pub struct SettingsInfo {
     pub keys_configured: KeysConfigured,
     pub keyring_available: bool,
     pub hotkey_error: Option<String>,
+    pub version: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,6 +56,7 @@ fn build_settings_info(state: &AppState) -> SettingsInfo {
         },
         keyring_available: secrets::is_available(),
         hotkey_error: state.hotkey_error(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
     }
 }
 
@@ -154,6 +157,33 @@ pub fn clear_api_key(state: State<'_, AppState>, provider: String) -> Result<Set
     let provider = Provider::parse(&provider)?;
     secrets::delete_api_key(provider).map_err(|err| err.to_string())?;
     Ok(build_settings_info(&state))
+}
+
+#[tauri::command]
+pub fn get_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
+    state.history_entries()
+}
+
+#[tauri::command]
+pub fn update_history_answer(
+    state: State<'_, AppState>,
+    id: String,
+    answer: String,
+) -> Result<HistoryEntry, String> {
+    state.update_history_answer(&id, &answer)
+}
+
+#[tauri::command]
+pub fn delete_history_entry(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<HistoryEntry>, String> {
+    state.delete_history_entry(&id)
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.clear_history()
 }
 
 #[tauri::command]
