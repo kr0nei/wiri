@@ -115,6 +115,14 @@ impl HistoryStore {
         self.entries.clone()
     }
 
+    pub fn get(&self, id: &str) -> Option<HistoryEntry> {
+        self.entries.iter().find(|entry| entry.id == id).cloned()
+    }
+
+    pub fn latest(&self) -> Option<HistoryEntry> {
+        self.entries.first().cloned()
+    }
+
     /// Saves a completed answer at the top of history, replacing any entry with the same id.
     pub fn record(&mut self, id: &str, query: &str, answer: &str) -> Result<(), String> {
         validate_id(id)?;
@@ -292,6 +300,15 @@ mod tests {
 
         let mut reloaded = HistoryStore::load_from_path(path.clone());
         assert_eq!(reloaded.entries(), entries);
+        assert_eq!(
+            reloaded.latest().map(|entry| entry.id),
+            Some("req-2".into())
+        );
+        assert_eq!(
+            reloaded.get("req-1").map(|entry| entry.answer),
+            Some("A desktop assistant.".into())
+        );
+        assert!(reloaded.get("missing").is_none());
 
         let updated = reloaded
             .update_answer("req-1", "  Edited answer  ")

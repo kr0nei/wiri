@@ -10,6 +10,7 @@ import {
   EVENT_ASK_CHUNK,
   EVENT_AUTOSTART_CHANGED,
   EVENT_PALETTE_SUMMON,
+  EVENT_SHOW_ANSWER,
   EVENT_THEME_CHANGED,
   EVENT_VIEW_CHANGED,
   EVENT_WINDOW_HIDDEN,
@@ -83,16 +84,18 @@ let usageCounters = emptyUsage();
 let usageLastUpdatedAt: number | null = null;
 
 function usageSummary(): TokenUsageSummary {
-  const providers = (Object.keys(usageCounters) as Provider[]).map((provider) => {
-    const row = usageCounters[provider];
-    return {
-      provider,
-      requests: row.requests,
-      inputTokens: row.inputTokens,
-      outputTokens: row.outputTokens,
-      totalTokens: row.inputTokens + row.outputTokens,
-    };
-  });
+  const providers = (Object.keys(usageCounters) as Provider[])
+    .map((provider) => {
+      const row = usageCounters[provider];
+      return {
+        provider,
+        requests: row.requests,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        totalTokens: row.inputTokens + row.outputTokens,
+      };
+    })
+    .filter((row) => row.requests > 0 || row.inputTokens > 0 || row.outputTokens > 0);
   const inputTokens = providers.reduce((sum, row) => sum + row.inputTokens, 0);
   const outputTokens = providers.reduce((sum, row) => sum + row.outputTokens, 0);
   return {
@@ -119,7 +122,7 @@ function info(): SettingsInfo {
     keysConfigured: { ...keys },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.3.0",
+    version: "0.3.1",
   };
 }
 
@@ -357,6 +360,7 @@ const mock: Bridge = {
         const prompt = String(args.prompt ?? "");
         const target = window as unknown as {
           __wiriLastNotification?: { title: string; body: string };
+          __wiriMockNotificationClick?: () => void;
         };
         void mockAsk(prompt, requestId)
           .then((result) => {
@@ -370,6 +374,11 @@ const mock: Bridge = {
                 .trim()
                 .slice(0, 220),
             };
+            // Simulates clicking the native answer notification: opens its History entry.
+            target.__wiriMockNotificationClick = () => {
+              const latest = history.find((entry) => entry.id === requestId) ?? history[0];
+              if (latest) emit(EVENT_SHOW_ANSWER, { ...latest });
+            };
           })
           .catch((error: unknown) => {
             const message =
@@ -382,6 +391,8 @@ const mock: Bridge = {
               title: "Wiri · Couldn't answer",
               body: message,
             };
+            // Error notifications are informational; clicking one does not open an answer.
+            target.__wiriMockNotificationClick = () => {};
           });
         return respond(undefined);
       }

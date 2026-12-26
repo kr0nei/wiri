@@ -10,6 +10,7 @@ use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use crate::settings::Settings;
 use crate::state::{AppState, MonitorAnchor, ViewMode};
 use crate::EVENT_PALETTE_SUMMON;
+use crate::EVENT_SHOW_ANSWER;
 use crate::EVENT_VIEW_CHANGED;
 use crate::EVENT_WINDOW_HIDDEN;
 
@@ -19,6 +20,8 @@ pub const WINDOW_LABEL: &str = "main";
 const PALETTE_WIDTH: f64 = 720.0;
 /// Height used before the frontend reports the measured card height.
 pub const PALETTE_INITIAL_HEIGHT: f64 = 112.0;
+/// Initial height for a reopened answer; the frontend reports the real measured height right away.
+const ANSWER_INITIAL_HEIGHT: f64 = 460.0;
 const PALETTE_MIN_HEIGHT: f64 = 96.0;
 const PALETTE_MAX_HEIGHT: f64 = 840.0;
 
@@ -195,6 +198,35 @@ pub fn summon_palette(app: &AppHandle) {
 
     bring_to_front(&window, app, true);
     let _ = app.emit(EVENT_PALETTE_SUMMON, ());
+}
+
+/// Opens the answer card for a notification click. The answer is loaded from saved history by id
+/// (captured in the toast payload); if no id is available the newest entry is used. If the entry
+/// no longer exists (deleted or cleared), Settings opens so History is visible instead.
+pub fn open_answer(app: &AppHandle, history_id: Option<&str>) {
+    let state = app.state::<AppState>();
+    let Some(entry) = state.history_entry(history_id) else {
+        open_settings(app);
+        return;
+    };
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        eprintln!("[wiri] main window is missing");
+        return;
+    };
+
+    // Palette mode keeps the answer card's original click-away/blur dismissal and hotkey toggle.
+    state.set_mode(ViewMode::Palette);
+    let anchor = active_anchor(&window);
+    state.set_anchor(Some(anchor));
+
+    let _ = window.set_resizable(false);
+    let _ = window.set_min_size(None::<LogicalSize<f64>>);
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_skip_taskbar(true);
+    apply_palette_frame(&window, anchor, ANSWER_INITIAL_HEIGHT);
+
+    bring_to_front(&window, app, true);
+    let _ = app.emit(EVENT_SHOW_ANSWER, entry);
 }
 
 /// Called by the frontend whenever the card's measured height changes.

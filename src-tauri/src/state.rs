@@ -95,6 +95,15 @@ impl AppState {
         lock(&self.history).entries()
     }
 
+    /// Looks up a history entry by id, or returns the newest entry when no id is known.
+    pub fn history_entry(&self, id: Option<&str>) -> Option<HistoryEntry> {
+        let history = lock(&self.history);
+        match id {
+            Some(id) => history.get(id),
+            None => history.latest(),
+        }
+    }
+
     pub fn record_history(&self, id: &str, query: &str, answer: &str) -> Result<(), String> {
         lock(&self.history).record(id, query, answer)
     }

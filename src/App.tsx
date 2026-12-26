@@ -1,28 +1,33 @@
 import { useEffect, useState } from "react";
 
+import { AnswerView } from "./components/AnswerView";
 import { PaletteView } from "./components/PaletteView";
 import { SettingsView } from "./components/SettingsView";
 import { bridge } from "./lib/bridge";
 import {
   EVENT_PALETTE_SUMMON,
+  EVENT_SHOW_ANSWER,
   EVENT_THEME_CHANGED,
   EVENT_VIEW_CHANGED,
   EVENT_WINDOW_HIDDEN,
   type FrontendInit,
+  type HistoryEntry,
   type Theme,
   type ThemeChangedPayload,
   type ViewChangedPayload,
 } from "./lib/types";
 
-type View = "loading" | "palette" | "settings";
+type View = "loading" | "palette" | "settings" | "answer";
 
 export default function App() {
   const [view, setView] = useState<View>("loading");
   const [theme, setTheme] = useState<Theme>("light");
-  // Remounting the active view is how Wiri fully resets between summons:
-  // palette state (question, answer, edits, errors) never leaks into the next session.
+  const [answerEntry, setAnswerEntry] = useState<HistoryEntry | null>(null);
+  // Remounting the active view resets its state between summons:
+  // palette state (question, errors) never leaks into the next session.
   const [paletteKey, setPaletteKey] = useState(0);
   const [settingsKey, setSettingsKey] = useState(0);
+  const [answerKey, setAnswerKey] = useState(0);
 
   // One theme drives every surface: settings window, ask HUD, and answer card.
   useEffect(() => {
@@ -41,8 +46,17 @@ export default function App() {
       try {
         keep(
           await bridge.listen(EVENT_PALETTE_SUMMON, () => {
+            setAnswerEntry(null);
             setView("palette");
             setPaletteKey((key) => key + 1);
+          }),
+        );
+        keep(
+          await bridge.listen<HistoryEntry>(EVENT_SHOW_ANSWER, (entry) => {
+            // Emitted when a native answer notification is clicked.
+            setAnswerEntry(entry);
+            setAnswerKey((key) => key + 1);
+            setView("answer");
           }),
         );
         keep(
@@ -97,6 +111,10 @@ export default function App() {
 
   if (view === "settings") {
     return <SettingsView key={settingsKey} />;
+  }
+
+  if (view === "answer" && answerEntry) {
+    return <AnswerView key={answerKey} entry={answerEntry} />;
   }
 
   return <PaletteView key={paletteKey} />;

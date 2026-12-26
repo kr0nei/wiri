@@ -236,7 +236,7 @@ pub fn ask_in_background(app: AppHandle, request_id: String, prompt: String) {
         match result {
             Ok(result) => {
                 if !result.cancelled {
-                    notifications::notify_answer(&task_app, &result.text);
+                    notifications::notify_answer(&task_app, &result.request_id, &result.text);
                 }
             }
             Err(err) => notifications::notify_error(&task_app, &err),

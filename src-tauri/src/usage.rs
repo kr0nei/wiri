@@ -181,11 +181,13 @@ impl UsageStore {
         let mut providers = Vec::with_capacity(Provider::ALL.len());
 
         for provider in Provider::ALL {
-            let counters = self
-                .providers
-                .get(provider.as_str())
-                .copied()
-                .unwrap_or_default();
+            let Some(counters) = self.providers.get(provider.as_str()).copied() else {
+                continue;
+            };
+            // Settings only lists providers with actual usage; untouched providers stay hidden.
+            if counters.requests == 0 && counters.input_tokens == 0 && counters.output_tokens == 0 {
+                continue;
+            }
             requests = requests.saturating_add(counters.requests);
             input_tokens = input_tokens.saturating_add(counters.input_tokens);
             output_tokens = output_tokens.saturating_add(counters.output_tokens);
@@ -286,7 +288,7 @@ mod tests {
         let empty = store.summary();
         assert_eq!(empty.requests, 0);
         assert_eq!(empty.total_tokens, 0);
-        assert_eq!(empty.providers.len(), 3);
+        assert!(empty.providers.is_empty());
         assert_eq!(empty.last_updated_at, None);
 
         store
@@ -325,12 +327,12 @@ mod tests {
         assert_eq!(compatible.requests, 1);
         assert_eq!(compatible.total_tokens, 0);
 
-        let anthropic = summary
+        // Providers with no usage at all are omitted from the breakdown.
+        assert_eq!(summary.providers.len(), 2);
+        assert!(summary
             .providers
             .iter()
-            .find(|row| row.provider == Provider::Anthropic)
-            .unwrap();
-        assert_eq!(anthropic.requests, 0);
+            .all(|row| row.provider != Provider::Anthropic));
 
         let reloaded = UsageStore::load_from_path(path.clone()).summary();
         assert_eq!(reloaded, summary);
@@ -347,11 +349,13 @@ mod tests {
         let after_reset = store.reset().unwrap();
         assert_eq!(after_reset.requests, 0);
         assert_eq!(after_reset.total_tokens, 0);
+        assert!(after_reset.providers.is_empty());
         assert_eq!(after_reset.last_updated_at, None);
 
         let reloaded = UsageStore::load_from_path(path.clone()).summary();
         assert_eq!(reloaded.requests, 0);
         assert_eq!(reloaded.total_tokens, 0);
+        assert!(reloaded.providers.is_empty());
         cleanup(&path);
     }
 
@@ -391,14 +395,13 @@ mod tests {
         assert_eq!(summary.requests, 2);
         assert_eq!(summary.total_tokens, 10);
         assert_eq!(summary.last_updated_at, Some(42));
-        assert_eq!(summary.providers.len(), 3);
-        let anthropic = summary
+        // Only the active known provider is listed; zero providers and unknown keys stay hidden.
+        assert_eq!(summary.providers.len(), 1);
+        assert_eq!(summary.providers[0].provider, Provider::Openai);
+        assert!(summary
             .providers
             .iter()
-            .find(|row| row.provider == Provider::Anthropic)
-            .unwrap();
-        assert_eq!(anthropic.requests, 0);
-        assert_eq!(anthropic.total_tokens, 0);
+            .all(|row| row.provider != Provider::Anthropic));
 
         // Recording still works after recovery.
         let mut recovered = UsageStore::load_from_path(path.clone());

@@ -92,6 +92,7 @@ export interface ViewChangedPayload {
 }
 
 export const EVENT_ASK_CHUNK = "ask-chunk";
+export const EVENT_SHOW_ANSWER = "show-answer";
 export const EVENT_PALETTE_SUMMON = "palette-summon";
 export const EVENT_VIEW_CHANGED = "view-changed";
 export const EVENT_WINDOW_HIDDEN = "window-hidden";

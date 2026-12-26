@@ -17,6 +17,7 @@ use crate::settings::Settings;
 use crate::state::AppState;
 
 pub const EVENT_ASK_CHUNK: &str = "ask-chunk";
+pub const EVENT_SHOW_ANSWER: &str = "show-answer";
 pub const EVENT_PALETTE_SUMMON: &str = "palette-summon";
 pub const EVENT_VIEW_CHANGED: &str = "view-changed";
 pub const EVENT_WINDOW_HIDDEN: &str = "window-hidden";
@@ -112,6 +113,9 @@ pub fn run() {
             }
 
             tray::create_tray(&handle)?;
+            // Registered after plugin setup so the notification state exists; clicking an answer
+            // toast reopens that answer in the answer card.
+            notifications::register_click_handler(&handle);
 
             let args: Vec<String> = std::env::args().collect();
             if args.iter().any(|arg| arg == "--settings") {
