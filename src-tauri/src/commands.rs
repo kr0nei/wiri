@@ -1,14 +1,16 @@
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::history::HistoryEntry;
 use crate::hotkey;
 use crate::llm::{self, AskError, AskResult};
+use crate::notifications;
 use crate::secrets;
 use crate::settings::{Provider, Settings, Theme};
 use crate::state::{AppState, ViewMode};
+use crate::usage::UsageSummary;
 use crate::windows::{self, AutostartChanged};
 use crate::{EVENT_AUTOSTART_CHANGED, EVENT_THEME_CHANGED};
 
@@ -187,6 +189,16 @@ pub fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn get_usage(state: State<'_, AppState>) -> UsageSummary {
+    state.usage_summary()
+}
+
+#[tauri::command]
+pub fn reset_usage(state: State<'_, AppState>) -> Result<UsageSummary, String> {
+    state.reset_usage()
+}
+
+#[tauri::command]
 pub fn frontend_ready(app: AppHandle, state: State<'_, AppState>) -> FrontendInit {
     let should_show = state.mark_frontend_ready();
     if should_show {
@@ -206,6 +218,30 @@ pub async fn ask(
     prompt: String,
 ) -> Result<AskResult, AskError> {
     llm::ask(app, &state, request_id, prompt).await
+}
+
+/// Starts an answer request in the background and returns immediately. The palette hides right
+/// after this command returns; the spawned task saves history/usage and posts a desktop
+/// notification when the answer arrives (or when the request fails). Cancelled requests do not
+/// notify, so asking a new question silently supersedes a previous in-flight one.
+#[tauri::command]
+pub fn ask_in_background(app: AppHandle, request_id: String, prompt: String) {
+    let task_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let llm_app = task_app.clone();
+        let result = {
+            let state = task_app.state::<AppState>();
+            llm::ask(llm_app, &state, request_id, prompt).await
+        };
+        match result {
+            Ok(result) => {
+                if !result.cancelled {
+                    notifications::notify_answer(&task_app, &result.text);
+                }
+            }
+            Err(err) => notifications::notify_error(&task_app, &err),
+        }
+    });
 }
 
 #[tauri::command]

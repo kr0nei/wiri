@@ -1,24 +1,23 @@
 # Wiri
 
-**Ask, don't hunt.** Wiri is a fast, private, keyboard-first desktop AI assistant for Windows. Press a global shortcut, type a question into a compact command capsule, and get a clean, editable answer card in the same theme — Light or Dark — then press Esc and get back to what you were doing.
+**Ask, don't hunt.** Wiri is a fast, private, keyboard-first desktop AI assistant for Windows. Press a global shortcut, type a question, and get straight back to work — Wiri closes the input box immediately and sends a Windows notification when the answer arrives. Full answers, token usage, and appearance live in Settings.
 
-Built with **Tauri 2** (Rust backend) and **React 19 + TypeScript + Vite**. API keys stay in **Windows Credential Manager**; settings stay in a plain JSON file on your PC.
+Built with **Tauri 2** (Rust backend) and **React 19 + TypeScript + Vite**. API keys stay in **Windows Credential Manager**; settings, history, and usage stats stay in plain JSON files on your PC.
 
 ---
 
 ## What Wiri does
 
 - **Global hotkey palette** — `Ctrl+Shift+Space` by default (configurable in Settings). Summons a compact, frameless, transparent, always-on-top HUD centered near the top of the monitor containing the cursor. It does not appear in the taskbar or Alt+Tab while in palette mode.
-- **Ask anything** — `Enter` submits, `Shift+Enter` adds a new line, empty input never submits. Responses stream into an answer card below the HUD. While thinking, an inline **Stop** control cancels the request and returns to the ask palette with your question prefilled; `Esc` or clicking away cancels and hides the palette.
-- **Consistent Light and Dark themes** — One **Theme** choice in **Settings → Appearance** drives the whole app: the command capsule, thinking state, answer card, and Settings window all switch together. **Light** uses warm paper with an ink rim; **Dark** uses a quiet charcoal capsule and answer card with soft light text. Defaults to Light; the choice is persisted in settings.
-- **Readable answers** — Markdown with headings, lists, tables, blockquotes, inline code, safely rendered links, and fenced code blocks with per-block **Copy**. Remote images are never loaded.
-- **Friendly thinking state** — While a request is in flight the HUD wears Wiri's only gradient rim; it disappears the moment the answer is complete. Short answers keep the card compact; long answers scroll inside the answer card and auto-size the window up to a safe maximum.
-- **Edit in place** — Single-click the answer text (or `Ctrl+E`, or **Edit**) to edit it. `Ctrl+Enter` or **Done** saves, `Esc` or **Cancel** discards. **Copy** and `Ctrl/Cmd+C` copy the edited text. **Regenerate** re-asks the original question; **Ask another** starts fresh.
-- **History in Settings** — Every completed question/answer pair is saved automatically, newest first, in **Settings → History**. Expand an entry to read its full Markdown answer, search across questions and answers, copy an answer, delete single entries, or clear everything with an inline confirmation. Saving an edit in the answer card updates its history entry; cancelled requests and errors are not saved. Up to 100 recent entries stay on this PC.
-- **Copy feedback** — Copy buttons change to a pine-green **Copied** state for ~1.8 s and announce it via a live region. Selected text copies normally; `Ctrl/Cmd+C` with nothing selected copies the whole answer (or edited draft).
+- **Ask in the background** — `Enter` submits, `Shift+Enter` adds a new line, empty input never submits. The palette hides immediately; Rust keeps the request running and posts a native notification when the answer arrives (or when the request fails). Press the hotkey while an answer is pending to ask again; the newer question supersedes the older request.
+- **Native notifications** — Successful answers show a clean plain-text preview ("Wiri · Answer ready"); failures show a short explanation ("Wiri · Couldn't answer"). On Windows, toasts use Wiri's identity once installed; development builds may show PowerShell's name and icon.
+- **Consistent Light and Dark themes** — One **Theme** choice in **Settings → Appearance** drives the command capsule, Settings window, and rendered history answers together. **Light** uses warm paper with an ink rim; **Dark** uses a quiet charcoal capsule with soft light text. Defaults to Light; the choice is persisted in settings.
+- **History in Settings** — Every completed answer is saved automatically, newest first. Expand an entry to read its full Markdown answer (with copyable code blocks and safely rendered links), search across questions and answers, copy an answer, delete single entries, or clear everything with inline confirmation. Cancelled and failed requests are never saved. Up to 100 recent entries stay on this PC.
+- **Token usage** — **Settings → Token usage** shows total tokens, input tokens, output tokens, and completed requests, plus a per-provider breakdown for OpenAI, Anthropic, and OpenAI-compatible endpoints. Counts come from provider usage metadata, persist in `usage.json`, and can be reset with inline confirmation.
+- **Model effort** — **Settings → Answers** offers Auto, Low, Medium, and High effort. Auto sends no effort parameter so any model keeps working; Low/Medium/High send `reasoning_effort` for OpenAI/OpenAI-compatible requests and `output_config.effort` for Anthropic.
 - **System tray** — **Ask Wiri**, **Settings…**, **Start with Windows** (check item), **Quit Wiri**. Left-click toggles/summons the palette. Closing or hiding the window never quits; only **Quit Wiri** exits. Wiri starts hidden in the tray.
-- **Settings** — OpenAI, Anthropic, and OpenAI-compatible providers with native Rust implementations; secure per-provider API keys; model; custom base URL; theme (Light/Dark); optional system prompt; verbosity; temperature; searchable history with copy/delete/clear; shortcut recorder; launch-at-login toggle. Changes to non-secret settings persist to JSON atomically.
-- **Resilient requests** — Human-readable errors for missing keys, rejected keys, rate limits, timeouts, network failures, bad base URLs/models, and malformed responses, with **Try again**, **Open settings**, or **Edit question** actions as appropriate.
+- **Settings** — OpenAI, Anthropic, and OpenAI-compatible providers with native Rust implementations; secure per-provider API keys; model; custom base URL; theme (Light/Dark); optional system prompt; verbosity; model effort; temperature; searchable history with copy/delete/clear; token usage statistics; shortcut recorder; launch-at-login toggle. Changes to non-secret settings persist to JSON atomically.
+- **Resilient requests** — Human-readable failures for missing keys, rejected keys, rate limits, timeouts, network issues, bad base URLs/models, and malformed responses are delivered as error notifications and never saved to history.
 - **Single instance** — Launching Wiri again focuses the running palette (or opens Settings with `--settings`).
 - **Quiet, local UI** — Bundled local fonts, no remote code or content, reduced-motion support, keyboard-first focus rings, original Wiri mark and icon.
 
@@ -75,8 +74,8 @@ npm run tauri build -- --bundles nsis,msi
 
 Outputs (names may vary slightly by version):
 
-- `src-tauri/target/release/bundle/nsis/Wiri_0.2.0_x64-setup.exe` — per-user NSIS installer, no admin prompt.
-- `src-tauri/target/release/bundle/msi/Wiri_0.2.0_x64_en-US.msi` — WiX MSI installer.
+- `src-tauri/target/release/bundle/nsis/Wiri_0.3.0_x64-setup.exe` — per-user NSIS installer, no admin prompt.
+- `src-tauri/target/release/bundle/msi/Wiri_0.3.0_x64_en-US.msi` — WiX MSI installer.
 
 The Standalone executable is also at `src-tauri/target/release/wiri.exe`. Installers are **not code-signed** yet, so SmartScreen may warn on first run. Add a code-signing certificate to `bundle.windows` (or the Tauri signing environment) before distributing publicly.
 
@@ -108,17 +107,19 @@ Mock triggers that are useful for reviewing error states: ask a question contain
 | Tray → **Ask Wiri** | Always summons the palette, including from Settings. |
 | Tray → **Settings…** | Opens Settings, or focuses it if already open. |
 | Tray → **Start with Windows** | Toggles launch-at-login immediately and syncs the Settings toggle. |
-| Tray → **Quit Wiri** | Cancels any in-flight request and exits. Only way to quit besides ending the process. |
-| `Esc` in palette | If editing: cancels the edit and keeps the palette open. Otherwise: hides the palette and cancels any in-flight request immediately. |
+| Tray → **Quit Wiri** | Cancels any in-flight background request and exits. Only way to quit besides ending the process. |
+| `Enter` in palette | Starts the question in the background, closes the palette immediately, and notifies when the answer arrives. |
+| `Esc` in palette | Hides the palette. Pending background answers keep running. |
 | `Esc` in Settings | Hides Settings (while recording a shortcut, `Esc` only cancels recording). |
-| Click outside / focus loss (palette only) | Hides the palette and cancels any in-flight request. Settings never hide on blur. |
+| Click outside / focus loss (palette only) | Hides the palette. Pending background answers keep running. Settings never hide on blur. |
 | Close button / `Alt+F4` | Hides the window; the process keeps running in the tray. |
 | Back to Wiri (Settings) | Switches the window back into a fresh, focused palette. |
 
 - The palette takes focus intentionally so you can type immediately. On Windows, Wiri uses `ShowWindow`/`BringWindowToTop`/`SetForegroundWindow` plus a brief Alt-tap foreground-lock workaround so it reliably comes to the front from a global hotkey.
 - Window **focus loss** is how click-outside dismissal works: Tauri's `WindowEvent::Focused(false)` triggers `hide_window` only when the state is `Palette`, outside a 280 ms activation grace period. Settings mode is exempt.
-- Hiding **hides, never destroys**, the single WebView. Re-summoning is instant; the frontend remounts the palette view so state (query, streaming answer, edits, errors, timers) is fully reset, and the hidden event resets it immediately so stale answers cannot flash.
-- **Palette geometry:** 720 logical px window width with a 680 px HUD/card, anchored top-center of the cursor's monitor (7% from the top, minimum 22 px). Resizing follows the same stored monitor anchor, so moving the mouse to another display mid-answer does not teleport the card. Multi-monitor DPI scaling is handled with physical pixels.
+- Hiding **hides, never destroys**, the single WebView. Re-summoning is instant; the frontend remounts the palette view so state (query, errors, sending indicator) is fully reset, and the hidden event resets it immediately so stale input cannot flash.
+- **Background answers never depend on the palette staying open.** `ask_in_background` spawns a Rust task that owns the request, saves history and usage on completion, and posts the notification. Hiding, blurring, or opening Settings does not cancel it; only **Quit** or submitting a newer question (which supersedes the older in-flight request) stops it.
+- **Palette geometry:** 720 logical px window width with a 680 px HUD, anchored top-center of the cursor's monitor (7% from the top, minimum 22 px). Resizing follows the same stored monitor anchor, so moving the mouse to another display while the palette is open does not teleport it. Multi-monitor DPI scaling is handled with physical pixels.
 - **Settings geometry:** switches the same window to 1000×760 logical px (minimum 760×600), centered on the active monitor, resizable, always-on-top disabled, and shown in the taskbar. Custom frameless titlebar provides dragging and close. Palette mode restores always-on-top, hides from the taskbar, clears the minimum size, and disables resizing.
 - On Windows the transparent window uses `noRedirectionBitmap: true` plus an opaque dark/cream CSS surface and transparent margins so no white flash appears.
 - If another application already owns the saved shortcut, Wiri still starts in the tray and shows a warning in Settings; saving a different shortcut re-registers it and rolls back to the old one if registration fails.
@@ -127,22 +128,15 @@ Mock triggers that are useful for reviewing error states: ask a question contain
 
 | Context | Shortcut | Action |
 | --- | --- | --- |
-| Ask palette | `Enter` | Submit the question (ignored when empty or while an IME is composing). |
+| Ask palette | `Enter` | Submit the question (ignored when empty or while an IME is composing). The palette closes immediately. |
 | Ask palette | `Shift+Enter` | Insert a new line; the HUD grows up to ~128 px and then scrolls. |
-| Thinking | **Stop** | Cancel the request and return to the ask palette with the question prefilled. |
-| Any palette state | `Esc` | In edit mode: discard the edit and stay open. Otherwise: hide the palette and cancel any in-flight request. |
-| Any palette state | `Ctrl+,` | Open Settings (cancels any active request). |
-| Answer | `Ctrl/Cmd+C` | Copy the whole answer when nothing is selected; selected text copies normally. |
-| Answer | `Ctrl/Cmd+Enter` | Copy the whole answer. |
-| Answer | `Ctrl/Cmd+E` or click answer text or **Edit** | Enter edit mode. `Ctrl+E`/Edit selects all text; clicking places the caret at the end. |
-| Editing | `Ctrl/Cmd+Enter` or **Done** | Save the edit (re-renders Markdown; shows **Edited** and a brief **Saved** chip). |
-| Editing | `Esc` or **Cancel** | Discard the edit and return to the last saved answer. |
-| Editing | `Ctrl/Cmd+C` | With a selection: native copy. With no selection: copy the entire current draft and show **Copied**. |
-| Code block | **Copy** button | Copy that block's source; shows **Copied** for ~1.7 s. Never triggers edit mode. |
-| Links in answers | Click | Open in the default browser through the opener plugin after `http(s)` validation. Never triggers edit mode. |
+| Ask palette | `Esc` | Hide the palette. Pending background answers keep running. |
+| Ask palette | `Ctrl+,` | Open Settings. Pending background answers keep running. |
 | Settings | `Esc` | Hide Settings unless the shortcut recorder is capturing keys. |
+| History | Click entry / **Copy** | Expand or collapse an answer; **Copy** copies its saved Markdown source (code blocks have their own **Copy**). |
+| History in answers | Links | Open in the default browser through the opener plugin after `http(s)` validation. |
 
-Clicking inside links or buttons inside an answer never enters edit mode, and a click that completes a text selection is ignored so you can select/copy passages normally.
+Text in expanded history answers can be selected and copied normally. The palette itself has no inline thinking, streaming, answer, or editing states anymore — those are replaced by the background notification + History flow.
 
 ---
 
@@ -166,12 +160,13 @@ Default model names are starting points and will age; model names are validated 
 
 ### Appearance
 
-- **Theme** — choose **Light** (warm paper surfaces with ink text) or **Dark** (quiet charcoal surfaces with soft light text). The command capsule, thinking state, answer card, and Settings window always use the same theme. Light is the default, and older settings files without `theme` also default to Light. Choosing a theme marks Settings as having unsaved changes; press **Save changes** to apply and persist it.
+- **Theme** — choose **Light** (warm paper surfaces with ink text) or **Dark** (quiet charcoal surfaces with soft light text). The command capsule, Settings window, and rendered History answers always use the same theme. Light is the default, and older settings files without `theme` also default to Light. Choosing a theme marks Settings as having unsaved changes; press **Save changes** to apply and persist it.
 
 ### Answers
 
 - **System prompt** — optional, up to 8,000 characters; **Use default** restores Wiri's default prompt. Blank is allowed.
 - **Answer verbosity** — `Concise`, `Balanced`, or `Detailed`. Wiri appends a short formatting instruction to the system prompt; Anthropic's `max_tokens` is 2,048 (4,096 for Detailed).
+- **Model effort** — `Auto`, `Low`, `Medium`, or `High`. `Auto` (default, and used for older settings files) sends no effort parameter so non-reasoning models keep working. `Low`/`Medium`/`High` send `reasoning_effort` for OpenAI and OpenAI-compatible requests, and `output_config: { effort }` for Anthropic; if a model or compatible server rejects the parameter, the failure arrives as an error notification.
 - **Temperature** — slider from `0.00` (Precise) to `1.00` (Creative), step `0.05`, default `0.40` (kept within the range accepted by all three providers).
 
 ### Shortcut & startup
@@ -181,10 +176,17 @@ Default model names are starting points and will age; model names are validated 
 
 ### History
 
-- Completed answers are recorded automatically in `%APPDATA%\com.wiri.app\history.json` together with the exact question, full Markdown answer, and creation timestamp. Cancelled requests, failed requests, and `Stop` are never saved.
-- **Settings → History** lists entries newest first. Click an entry to expand its rendered answer, use the search box to match text in either the question or the answer, copy an answer with one click, delete a single entry, or choose **Clear all** and confirm inline. Expanded answers reuse the same safe Markdown rendering and copyable code blocks as the palette.
-- Editing an answer in the palette (Done / `Ctrl+Enter`) updates the matching history entry and marks it **Edited** with the updated time. **Regenerate** and asking the same question again create separate entries.
-- Up to 100 recent entries are kept; older entries drop off the end of the list. The file is written via temp file + rename. History is plain local JSON like settings (never synced), so clear it from Settings if a question or answer is sensitive. Corrupt or missing history starts empty and recovers on the next completed answer; a history write failure is logged and never discards an answer.
+- Completed answers are recorded automatically in `%APPDATA%\com.wiri.app\history.json` together with the exact question, full Markdown answer, and creation timestamp. Cancelled requests, failed requests, and superseded requests are never saved.
+- **Settings → History** lists entries newest first. Click an entry to expand its rendered Markdown answer, use the search box to match text in either the question or the answer, copy an answer with one click, delete a single entry, or choose **Clear all** and confirm inline. Expanded answers use the safe Markdown renderer with copyable code blocks and links opened through the opener plugin.
+- Each completed question creates an entry; asking the same question again or regenerating creates a new entry. Up to 100 recent entries are kept, and older entries drop off the end of the list.
+- History is written via temp file + rename. It is plain local JSON like settings (never synced), so clear it from Settings if a question or answer is sensitive. Corrupt or missing history starts empty and recovers on the next completed answer; a history write failure is logged and never discards an answer.
+
+### Token usage
+
+- **Settings → Token usage** shows four summary cards (total, input, output, completed requests) and a table broken down by OpenAI, Anthropic, and OpenAI-compatible providers. Counts accumulate across completed answers and persist in `%APPDATA%\com.wiri.app\usage.json`; **Reset usage** asks for inline confirmation and zeroes all counters.
+- Usage comes from provider metadata: OpenAI/OpenAI-compatible streaming requests ask for a final usage chunk via `stream_options: { include_usage: true }` (with a one-time fallback without it if a compatible server rejects that field); Anthropic uses `message_start` + `message_delta` usage (including prompt-cache tokens in input). Non-stream fallbacks are parsed too.
+- Some OpenAI-compatible servers don't report token counts; those completed answers still increment **Requests** but contribute zero tokens. Cancelled and failed requests never increment any usage counter. A usage write failure is logged and never discards an answer.
+- Reset usage or delete history independently; usage totals are stored separately from history and are never sent anywhere.
 
 ### Settings file
 
@@ -201,6 +203,7 @@ Non-secret settings are stored by Rust in the app config directory:
   "baseUrl": "http://localhost:11434/v1",
   "systemPrompt": "You are Wiri, a thoughtful desktop assistant. Answer directly and helpfully.",
   "verbosity": "balanced",
+  "effort": "auto",
   "temperature": 0.4,
   "theme": "light",
   "hotkey": "Ctrl+Shift+Space",
@@ -208,7 +211,7 @@ Non-secret settings are stored by Rust in the app config directory:
 }
 ```
 
-The file is written via a temp file + rename. Missing fields fall back to defaults, unknown fields are ignored, and a missing/corrupt/unreadable file falls back to defaults instead of blocking startup. `theme` accepts `"light"` or `"dark"`. `baseUrl` is only used by the OpenAI-compatible provider (it is kept populated for convenience when switching providers).
+The file is written via a temp file + rename. Missing fields fall back to defaults, unknown fields are ignored, and a missing/corrupt/unreadable file falls back to defaults instead of blocking startup. `theme` accepts `"light"` or `"dark"`; `effort` accepts `"auto"`, `"low"`, `"medium"`, or `"high"`. `baseUrl` is only used by the OpenAI-compatible provider (it is kept populated for convenience when switching providers).
 
 ---
 
@@ -222,8 +225,8 @@ wiri/
 │   ├── main.tsx                    # Bundled fonts, CSS, dev-only mock bridge bootstrap
 │   ├── App.tsx                     # View + theme orchestration, palette ↔ settings, session remounts
 │   ├── components/
-│   │   ├── PaletteView.tsx         # HUD state machine, streaming, edit/copy, history sync, shortcuts, auto-height
-│   │   ├── SettingsView.tsx        # Provider/key/appearance/answers/history/shortcut/startup UI + save bar
+│   │   ├── PaletteView.tsx         # Idle command capsule: background submit, shortcuts, auto-height, inline start errors
+│   │   ├── SettingsView.tsx        # Provider/key/appearance/answers/history/usage/shortcut/startup UI + save bar
 │   │   ├── MarkdownView.tsx        # Safe react-markdown rendering + copyable CodeBlock
 │   │   ├── HotkeyRecorder.tsx      # Keyboard capture field
 │   │   └── WiriMark.tsx            # Original Wiri "whirl" mark + seven-bar Waveform
@@ -244,16 +247,18 @@ wiri/
 │   ├── capabilities/default.json   # Minimal capability set: core:default only
 │   ├── icons/                      # Original SVG icon + generated PNG/ICO/ICNS assets
 │   └── src/
-│       ├── main.rs / lib.rs        # Tauri builder, plugins, setup, window events
-│       ├── commands.rs             # All IPC commands, settings save orchestration & rollback
-│       ├── settings.rs             # Settings model (including Theme), validation, merge/load/atomic save
+│       ├── main.rs / lib.rs        # Tauri builder, plugins (incl. notifications), setup, window events
+│       ├── commands.rs             # IPC commands, background ask task, settings save orchestration & rollback
+│       ├── settings.rs             # Settings model (Theme, Effort), validation, merge/load/atomic save
 │       ├── history.rs              # HistoryEntry model, capped local history store, atomic save, tests
+│       ├── usage.rs                # TokenUsage, per-provider UsageStore + summary, usage.json, tests
+│       ├── notifications.rs        # Desktop answer/error notifications + Markdown preview helper, tests
 │       ├── secrets.rs              # Windows Credential Manager (keyring) + dev env fallback
-│       ├── llm.rs                  # Provider requests, SSE parser, streaming, errors, tests
+│       ├── llm.rs                  # Provider requests, effort params, SSE/usage parsing, errors, tests
 │       ├── hotkey.rs               # Shortcut parsing/validation, register/swap/rollback, tests
 │       ├── tray.rs                 # Tray icon, menu items, autostart check item
 │       ├── windows.rs              # Summon/hide/settings geometry, focus workaround, blur logic
-│       └── state.rs                # AppState, active request cancellation, monitor anchor
+│       └── state.rs                # AppState: settings, history, usage, active request token, anchor
 ├── docs/
 │   ├── wispr-flow-research.md      # Internal visual-language research (not product copy)
 │   ├── references/                 # Internal third-party research images (not shipped)
@@ -263,21 +268,23 @@ wiri/
 
 ### Backend modules
 
-- **`lib.rs`** registers, in order: single-instance, global-shortcut (handler toggles the palette on press), autostart (`--hidden` argument), opener (with injected JS link handling disabled), and clipboard manager. Setup loads settings, builds one `reqwest::Client`, manages `AppState`, registers the hotkey, refreshes autostart if enabled, creates the tray, and handles `--show`/`--settings`. `on_window_event` maps `CloseRequested` → hide (unless quitting) and `Focused(false)` → palette blur logic.
+- **`lib.rs`** registers, in order: single-instance, global-shortcut (handler toggles the palette on press), autostart (`--hidden` argument), opener (with injected JS link handling disabled), clipboard manager, and notification plugin. Setup loads settings, history, and usage, builds one `reqwest::Client`, manages `AppState`, registers the hotkey, refreshes autostart if enabled, creates the tray, and handles `--show`/`--settings`. `on_window_event` maps `CloseRequested` → hide (unless quitting) and `Focused(false)` → palette blur logic.
 - **`commands.rs`** exposes only purpose-built commands to the webview:
-  `get_settings`, `save_settings`, `set_api_key`, `clear_api_key`, `get_history`, `update_history_answer`, `delete_history_entry`, `clear_history`, `frontend_ready`, `ask`, `cancel_request`, `hide_window`, `open_settings`, `close_settings`, `set_palette_height`, `copy_text`, `open_external`, `start_dragging`.
-  `save_settings` validates/normalizes, swaps the global hotkey, applies launch-at-login, persists JSON, emits `theme-changed` when the theme changed, and rolls back prior external changes if any later step fails. `frontend_ready` returns both the starting view and the saved theme so the UI paints in the right palette before it is shown. `SettingsInfo` also carries the app version from `Cargo.toml` for the Settings footer.
+  `get_settings`, `save_settings`, `set_api_key`, `clear_api_key`, `get_history`, `update_history_answer`, `delete_history_entry`, `clear_history`, `get_usage`, `reset_usage`, `frontend_ready`, `ask`, `ask_in_background`, `cancel_request`, `hide_window`, `open_settings`, `close_settings`, `set_palette_height`, `copy_text`, `open_external`, `start_dragging`.
+  `save_settings` validates/normalizes, swaps the global hotkey, applies launch-at-login, persists JSON, emits `theme-changed` when the theme changed, and rolls back prior external changes if any later step fails. `frontend_ready` returns both the starting view and the saved theme so the UI paints in the right palette before it is shown. `SettingsInfo` also carries the app version from `Cargo.toml` for the Settings footer. `ask_in_background` spawns a Rust task that calls `llm::ask`, sends an answer notification on success (ignores cancelled requests), and sends an error notification on failure. `ask` remains available for awaited callers and tests; `cancel_request` cancels a specific in-flight request if needed.
 - **`history.rs`** owns the newest-first, capped (100-entry) `HistoryStore` persisted to `%APPDATA%\com.wiri.app\history.json`. It validates IDs/answers, rejects empty or oversized entries, drops malformed entries when loading, recovers from missing/corrupt files, and uses the same temp-file + rename write pattern as settings. `get_history`, `update_history_answer`, `delete_history_entry`, and `clear_history` expose it to Settings; `record` is called from `llm::ask` for every non-cancelled completion using the request ID as the entry ID.
-- **`llm.rs`** builds provider-specific requests (system prompt + verbosity directive), sends with `reqwest` (`native-tls`/schannel on Windows; 15 s connect timeout, 180 s total timeout, redirects disabled, Wiri user agent), handles provider errors, and streams SSE. An incremental `SseParser` handles arbitrary chunk splits, CRLF, comments, multi-line `data:` fields, and UTF-8 split across chunks. OpenAI-compatible servers that ignore `stream: true` and return plain JSON are detected and parsed. Anthropic `thinking_delta` blocks are ignored. Each new ask cancels a previous active request; `cancel_request` cancels by request ID through a `tokio_util::sync::CancellationToken`. Chunks are emitted as `ask-chunk` events (`{ requestId, delta }`); the command resolves with `{ requestId, text, cancelled }` or a structured error `{ code, message, retryable }`. Successful non-cancelled answers are recorded in `HistoryStore` before the command resolves; a history write failure is logged without discarding the answer.
+- **`usage.rs`** owns `TokenUsage` and the local per-provider `UsageStore` persisted to `%APPDATA%\com.wiri.app\usage.json`. Each completed answer increments that provider's `requests` and adds reported input/output tokens with saturating arithmetic; `summary()` produces stable totals and rows for OpenAI, Anthropic, and OpenAI-compatible in that order. `get_usage` / `reset_usage` expose it to Settings; metadata is stored separately from history and never leaves the machine.
+- **`notifications.rs`** uses `tauri-plugin-notification` from Rust (never exposed to the webview) to show "Wiri · Answer ready" with a plain-text Markdown preview, or "Wiri · Couldn't answer" with the error message. Notification failures are logged and never affect the answer.
+- **`llm.rs`** builds provider-specific requests (system prompt + verbosity directive + optional effort parameter), sends with `reqwest` (`native-tls`/schannel on Windows; 15 s connect timeout, 180 s total timeout, redirects disabled, Wiri user agent), handles provider errors, and streams SSE. Streaming OpenAI/compatible requests ask for a final usage chunk via `stream_options.include_usage`; if a compatible server rejects that field, Wiri retries once without it. An incremental `SseParser` handles arbitrary chunk splits, CRLF, comments, multi-line `data:` fields, and UTF-8 split across chunks. Usage is parsed from OpenAI `usage` chunks, Anthropic `message_start` + `message_delta` usage (including cache tokens), and non-stream JSON fallbacks. OpenAI-compatible servers that ignore `stream: true` and return plain JSON are detected and parsed. Anthropic `thinking_delta` blocks are ignored. Each new ask cancels a previous active request; `cancel_request` cancels by request ID through a `tokio_util::sync::CancellationToken`. Chunks are still emitted as `ask-chunk` events for compatibility; the command resolves with `{ requestId, text, cancelled }` or a structured error `{ code, message, retryable }`. Successful non-cancelled answers are recorded in `HistoryStore` and `UsageStore` before the command resolves; disk failures are logged without discarding the answer.
 - **`secrets.rs`** uses `keyring` 4.2 (`windows-native-keyring-store` via default `v1` feature) only for Windows targets. API key validation rejects whitespace/control/non-ASCII characters and oversized keys without echoing the value.
-- **`windows.rs`** handles monitor selection by cursor, physical-pixel frames, palette resize anchor, settings centering, focus loss/blur, tray/hotkey toggles, Windows foreground workaround, and the tray click/blur double-toggle guard.
-- **`state.rs`** holds settings, view mode, active request token, monitor anchor, hotkey error, focus grace timestamp, blur-hide marker, quitting flag, and the shared HTTP client.
+- **`windows.rs`** handles monitor selection by cursor, physical-pixel frames, palette resize anchor, settings centering, focus loss/blur, tray/hotkey toggles, Windows foreground workaround, and the tray click/blur double-toggle guard. Hiding or blurring the palette, or opening Settings, never cancels a background answer request; only quitting or starting a newer request cancels one.
+- **`state.rs`** holds settings, history, usage, view mode, active request token, monitor anchor, hotkey error, focus grace timestamp, blur-hide marker, quitting flag, and the shared HTTP client.
 
 ### Events (Rust → frontend)
 
 | Event | Payload | Meaning |
 | --- | --- | --- |
-| `ask-chunk` | `{ requestId, delta }` | Streamed text delta. |
+| `ask-chunk` | `{ requestId, delta }` | Streamed text delta emitted by `llm::ask`; kept for compatibility, not consumed by the background-answer palette. |
 | `palette-summon` | none | Show/reset the palette to idle; remounts the view. |
 | `view-changed` | `{ view: "settings" }` | Switch to Settings and reload settings. |
 | `window-hidden` | none | Immediately reset the palette while hidden. |
@@ -286,22 +293,22 @@ wiri/
 
 ### Frontend notes
 
-- A single `App` component owns the current view, the active theme, and session keys. Each summon/hide increments a `key`, remounting `PaletteView` so no query/answer/edit state leaks across sessions. On unmount, active requests are cancelled (in addition to Rust-side cancellation on hide). `theme` is applied as `data-theme="light" | "dark"` on the root element and updated from `frontend_ready` or the `theme-changed` event.
-- Theme tokens in `src/styles/tokens.css` cover both complete palettes (surfaces, text, borders, controls, shadows, focus rings, HUD, scrollbars, and code-safe ink slabs), so the command capsule, answer card, and Settings window cannot drift into different themes.
-- The palette measures its outer `.palette-stage` with `ResizeObserver` and calls `set_palette_height(height)` (throttled to animation frames and deduplicated). Rust converts logical height to physical pixels for the stored monitor anchor.
-- Streamed markdown is fed directly into `react-markdown` + `remark-gfm` (no raw HTML plugin). Code blocks are transformed into a custom `CodeBlock` with a header and copy control; `img` renders only an alt placeholder so markdown can never trigger remote image loads. Links are validated client-side and opened by the Rust `open_external` command.
-- The answer editor is an in-place `<textarea>` with the same typography as the rendered body inside the answer card (no boxy frame); while editing, the card uses a stronger ink border (light text in Dark) and a 3 px iris-soft ring.
-- Fonts (**Figtree**, **EB Garamond**, **JetBrains Mono**) are bundled locally from `@fontsource` packages and emitted into `dist/assets`; there are no remote font requests. EB Garamond is used for editorial titles, the HUD query, error titles, and pull quotes; Figtree for all UI/body; JetBrains Mono for key hints, labels, and code.
+- A single `App` component owns the current view, the active theme, and session keys. Each summon/hide increments a key and remounts `PaletteView`, so no query or inline error state leaks across sessions. Unmounting the palette does not cancel background answers; those live entirely in Rust. `theme` is applied as `data-theme="light" | "dark"` on the root element and updated from `frontend_ready` or the `theme-changed` event.
+- Theme tokens in `src/styles/tokens.css` cover both complete palettes (surfaces, text, borders, controls, shadows, focus rings, HUD, scrollbars, and code-safe ink slabs), so the command capsule, Settings window, and rendered History answers cannot drift into different themes.
+- `PaletteView` is a single idle command capsule: it focuses and autosizes the textarea, validates length, invokes `ask_in_background`, then immediately invokes `hide_window`. Only a failure to start the IPC call (or to close the window) is shown inline; request failures arrive as notifications. The palette measures its outer `.palette-stage` with `ResizeObserver` and calls `set_palette_height(height)` so the native window follows that error row if it appears.
+- History answers (and other Markdown) are fed into `react-markdown` + `remark-gfm` (no raw HTML plugin). Code blocks are transformed into a custom `CodeBlock` with a header and copy control; `img` renders only an alt placeholder so markdown can never trigger remote image loads. Links are validated client-side and opened by the Rust `open_external` command.
+- Settings loads its own data independently: settings form, history (`get_history`), and token usage (`get_usage`) each have their own loading/error state. Effort uses a four-option segmented radio group (Auto/Low/Medium/High) in Answers; Token usage renders four summary cards plus a provider table and inline reset confirmation.
+- Fonts (**Figtree**, **EB Garamond**, **JetBrains Mono**) are bundled locally from `@fontsource` packages and emitted into `dist/assets`; there are no remote font requests. EB Garamond is used for editorial titles, the HUD query, usage numbers, and error titles; Figtree for all UI/body; JetBrains Mono for key hints, labels, and code.
 
 ---
 
 ## Security
 
-- **Minimal capabilities:** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` (events + basic core access needed by `invoke`/`listen`). Clipboard, opener, autostart, tray, global shortcuts, window sizing, dragging, and process exit are **not** exposed to the webview; they are only reachable through the specific Rust commands above.
+- **Minimal capabilities:** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` (events + basic core access needed by `invoke`/`listen`). Clipboard, opener, autostart, tray, global shortcuts, window sizing, dragging, and process exit are **not** exposed to the webview; they are only reachable through the specific Rust commands above. Notifications are sent only from Rust via `tauri-plugin-notification`, so no JS notification permission or command is granted to the webview.
 - **CSP:** The production CSP restricts scripts/styles/fonts/images/connections to self (plus `data:` for images, `'unsafe-inline'` styles because React uses inline CSS variables, and `ipc: http://ipc.localhost` for Tauri IPC). `devCsp` adds only the local Vite dev server and HMR WebSocket. `object-src`, `frame-src`, and `base-uri` are locked down.
 - **No remote content:** no CDNs, no remote fonts, no iframes, no markdown raw HTML, no automatic remote images. External links open only through the opener plugin after requiring `http`/`https`, a hostname, and no embedded credentials.
 - **Secrets:** API keys are read/written only in Rust via Windows Credential Manager; they are never serialized to the frontend, included in errors, or logged. Settings JSON contains no secrets.
-- **Local history:** completed queries and answers are stored unencrypted in `%APPDATA%\com.wiri.app\history.json` so they can be shown in Settings. Nothing is sent anywhere except the configured LLM provider. Entries can be deleted individually or cleared entirely from **Settings → History**; history IDs and answer sizes are validated in Rust, and history data never goes through a webview-to-disk path (only purpose-built commands).
+- **Local history and usage:** completed queries and answers are stored unencrypted in `%APPDATA%\com.wiri.app\history.json`; token counters are stored in `%APPDATA%\com.wiri.app\usage.json`. Nothing is sent anywhere except the configured LLM provider. History entries can be deleted individually or cleared entirely, and usage counters can be reset, from Settings. IDs, answers, counters, and provider keys are validated in Rust, and neither file goes through a webview-to-disk path (only purpose-built commands).
 - **Network:** HTTPS verification is handled by the OS trust store via native TLS (schannel on Windows); redirects are disabled so authorization headers cannot follow a redirect; request bodies are limited to validated prompts (≤12,000 characters) and connect/total timeouts are enforced.
 - **Webview hardening:** `dragDropEnabled: false`; opener's automatic JS link interception is disabled; single-instance arguments only route to palette/settings actions.
 
@@ -316,8 +323,8 @@ wiri/
   - `src/lib/markdown.test.ts` — code-block extraction, language labels, URL safety, answer normalization.
   - `src/lib/errors.test.ts` — error normalization, titles, settings/retry policy, message extraction.
   - `src/lib/history.test.ts` — history search across questions and answers, timestamp formatting edge cases.
-  - `src/lib/settings.test.ts` — dirty comparison (including theme changes), provider switch defaults, key placeholder.
-- **Rust unit tests** live beside the code (`#[cfg(test)]`): settings merge/validation/round-trip, theme default/round-trip/legacy compatibility, history persistence/update/delete/clear round-trip, 100-entry cap, invalid-input rejection, corrupt-file recovery, API-key validation and account names, prompt/request building, endpoints, non-stream response extraction, SSE parser chunk boundaries/CRLF/UTF-8 splits, OpenAI/Anthropic delta interpretation, HTTP error mapping, shortcut parsing/validation and `global-hotkey` acceptance, request cancellation state, monitor palette geometry, external URL validation.
+  - `src/lib/settings.test.ts` — dirty comparison (including theme and effort changes), provider switch defaults, key placeholder.
+- **Rust unit tests (56)** live beside the code (`#[cfg(test)]`): settings merge/validation/round-trip, theme + effort default/round-trip/legacy compatibility, history persistence/update/delete/clear round-trip, 100-entry cap, invalid-input rejection, corrupt-file recovery, token usage store totals/reset/corruption/unknown-provider/saturation handling, provider request bodies for effort/stream usage, non-stream + SSE usage extraction (OpenAI and Anthropic), Markdown notification previews, API-key validation and account names, prompt/request building, endpoints, non-stream response extraction, SSE parser chunk boundaries/CRLF/UTF-8 splits, OpenAI/Anthropic delta interpretation, HTTP error mapping, shortcut parsing/validation and `global-hotkey` acceptance, request cancellation state, monitor palette geometry, external URL validation.
 - **Windows CI** (`.github/workflows/build-windows.yml`) runs on `windows-latest` for pushes, PRs, tags (`v*`), and manual dispatch:
   1. `npm ci`, `npm test`, `npm run build`
   2. `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`
@@ -333,22 +340,21 @@ Verified in WSL Ubuntu 24.04 (Node 24, Rust 1.101 with `x86_64-pc-windows-msvc` 
 - `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check` — clean.
 - `cargo check --manifest-path src-tauri/Cargo.toml --locked --tests --target x86_64-pc-windows-msvc` — passes.
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings` — passes.
-- Browser preview QA with Playwright/Chromium against the dev mock bridge: empty-submit guard, focus, thinking/stop/prefilled idle, streaming, answer/HUD docking, answer copy + **Copied**, code copy, external link without edit hijack, `Ctrl+E`, selection, edit/save (Edited + Saved), `Ctrl+Enter`, copy-edited, click-to-edit, Esc-cancel edit then Esc-hide/reset, `Ctrl+C`/`Ctrl+Enter` copy, regenerate, retryable and missing-key errors, settings routing, provider switching, base URL validation, API key save/remove/reveal, hotkey capture/warnings/Esc-cancel/conflict, reset/save/discard/autostart, nav scrolling, persistence across reopen, and narrow resize with no horizontal overflow.
-- Theme QA in the same browser harness: default Light, theme dirty/discard behavior, saving Dark recolors Settings + ask HUD + answer card together, Dark survives Settings/palette reopen, switching back to Light restores matching light surfaces, narrow Settings with Appearance open has no overflow, and no console/page errors. Visual snapshots of both themes were reviewed.
-- History QA in the same browser harness: Settings starts with an empty History state and dynamic version, completed answers are recorded, cancelled and failed requests are skipped, edits update their entry and show **Edited**, entries expand to rendered Markdown, copy copies the saved source, search matches questions and answers, single delete works, **Clear all** requires inline confirmation, and History renders correctly in Dark. Snapshots were reviewed.
+- v0.3 browser QA with Playwright/Chromium against the dev mock bridge: palette is a single focused idle capsule; empty submit ignored; `Shift+Enter` inserts a newline; `Enter` hides/resets the palette immediately with no inline thinking/answer state; the answer finishes in the background with a "Wiri · Answer ready" notification captured by the mock; failed requests produce "Wiri · Couldn't answer"; only successful answers appear in History; Token usage shows 4 summary cards, 3 provider rows, and matching totals; **Reset usage** requires inline confirmation and returns to the empty state; **Model effort** defaults to Auto, offers 4 options, saves High, and survives reopening Settings with dynamic `Wiri v0.3.0`; usage renders in Dark; and no console/page errors occur. Snapshots were reviewed.
+- Earlier theme + history QA remains valid for shared Settings surfaces (default Light, Dark applied across Settings + palette, dirty/discard, persistence, narrow layout, history expansion/search/copy/delete/clear) and shared components were regression-tested via the v0.3 QA.
 
 Verified natively on Windows 11 (Rust 1.101 `stable-x86_64-pc-windows-msvc`, Visual Studio 2022 Build Tools, Node 24):
 
 - `npm install` and `npm run build` succeed.
 - `npm test` — **38 passed** (5 files).
-- `cargo test --locked` — **45 passed, 0 failed**, including history persistence/cap/corruption tests, Windows Credential Manager-adjacent account naming, settings/theme tests, hotkey parsing, SSE parsing, request state, and geometry tests.
-- `npm run tauri build -- --debug --no-bundle` succeeds and produces `src-tauri/target/debug/wiri.exe`.
+- `cargo test --locked` — **56 passed, 0 failed**, including usage store, effort request parameters, OpenAI/Anthropic usage parsing, notification preview, history, settings/theme, hotkey, SSE, request state, and geometry tests.
+- `npm run tauri build -- --debug --no-bundle` succeeds with `tauri-plugin-notification` and produces `src-tauri/target/debug/wiri.exe`.
 
 **Not verified:**
 
-- **Live LLM requests** — no live OpenAI/Anthropic/OpenAI-compatible calls were made; provider logic is covered by unit tests and the mock bridge.
-- **Interactive Windows smoke tests** — transparent WebView2 window behavior, foreground activation, blur dismissal, tray icon/menu clicks, global hotkey registration, Credential Manager, autostart registry entry, single-instance focus, and mixed-DPI multi-monitor placement are implemented and the native binary builds, but were not covered by automated Windows UI tests.
-- **Release installers / GitHub Actions** — the NSIS/MSI bundle and `.github/workflows/build-windows.yml` have not been executed yet.
+- **Live LLM requests** — no live OpenAI/Anthropic/OpenAI-compatible calls were made; provider logic, effort parameters, and usage parsing are covered by unit tests and the mock bridge.
+- **Interactive Windows smoke tests** — transparent WebView2 window behavior, foreground activation, blur dismissal, native toast delivery/identity, tray icon/menu clicks, global hotkey registration, Credential Manager, autostart registry entry, single-instance focus, and mixed-DPI multi-monitor placement are implemented and the native binary builds, but were not covered by automated Windows UI tests. Per the notification plugin, proper toast identity requires the installed app; development builds may show PowerShell's name/icon.
+- **Release installers / GitHub Actions** — the NSIS/MSI bundle and `.github/workflows/build-windows.yml` have not been executed yet for 0.3.0.
 
 ---
 
@@ -356,13 +362,13 @@ Verified natively on Windows 11 (Rust 1.101 `stable-x86_64-pc-windows-msvc`, Vis
 
 The visual direction channels the Wispr Flow language studied in [`docs/wispr-flow-research.md`](docs/wispr-flow-research.md) while keeping Wiri's own identity:
 
-- **Theme-consistent surfaces:** one **Theme** choice drives every surface. **Light** pairs a warm paper capsule (`#FCFBF7`, ink rim, iris send button) with a matching warm paper answer card (`#FCFBF7`, hairline border); **Dark** pairs an opaque ink capsule (`#191918`, warm hairline rim, iris mark/send) with a quiet charcoal answer card (`#1F1F1E`, soft light text `#F3F2ED`). Settings follows the same shell/canvas/well tokens. A dark ask box never opens onto a light answer card.
-- **One accent at a time:** iris/lavender marks primary actions, selected provider tiles, active sliders, and text selection; deep pine grounds trust/links, the saving/“copied” confirmation, sidebar note, and brand icon (softened to mint for text on Dark); apricot/coral/rose appear only as punctuation (state dot, waveform, recording dot, unsaved dot, error edge).
-- **Gradient rim only while thinking:** the HUD's conic iris → rose → apricot → coral → violet rim is Wiri's signature decorative gradient and is applied only to the working HUD in both themes. It is absent when Wiri is idle; the lavender temperature fill is the only other linear fill and exists purely to show slider progress.
-- **Type pairing:** EB Garamond (regular/italic) carries editorial moments (HUD query, Settings title, error title, sidebar note); Figtree is every control and answer body; JetBrains Mono is reserved for keycaps, technical labels, and code. All are bundled local fonts, not remote.
-- **Quiet motion:** 120–180 ms hover/press transitions, 180 ms HUD entrance, 240 ms answer card reveal, a 1 s center-weighted seven-bar waveform, and a 3.8 s rim rotation. `prefers-reduced-motion` reduces motion to near-instant and freezes the waveform/rim animation while leaving the static gradient visible.
-- **Wiri's own mark:** the looped "whirl" stroke with a warm dot is original to Wiri and is used consistently in the HUD, answer card, titlebar, and generated app icon (`src-tauri/icons/app-icon.svg` → PNG/ICO/ICNS via `npx tauri icon`). It is deliberately not a waveform or a five-bar glyph.
-- **Accessibility:** visible 2 px ink focus rings on Light surfaces and iris focus rings on Dark/HUD/code; semantic buttons, labels, `role="switch"`, `role="radiogroup"`, `aria-live` announcements for copy/save state, screen-reader-only helper hints, and full keyboard operation of every overlay control.
+- **Theme-consistent surfaces:** one **Theme** choice drives every surface that remains. **Light** pairs a warm paper capsule (`#FCFBF7`, 1.5 px ink rim, iris send button, soft shadow) with matching warm paper History cards; **Dark** pairs an opaque ink capsule (`#191918`, warm hairline rim, iris mark/send) with charcoal History cards and Settings (`#1F1F1E`, soft light text `#F3F2ED`). Settings follows the same shell/canvas/well tokens.
+- **One accent at a time:** iris/lavender marks primary actions, selected provider/theme cards, active sliders, the active effort segment, selected text, and the total-token card; deep pine grounds links, copy/save confirmations, the sidebar note, and the brand icon (softened to mint for text on Dark); apricot/coral/rose/violet appear only as punctuation (usage dots, mark dot, recording dot, unsaved dot, error edges).
+- **Calm command palette:** because questions leave for the background, the palette has no busy, thinking, or inline answer states at all. It is just the command capsule, an `esc` keycap, and an optional inline start-error pill. Notifications carry the moment of completion; EB Garamond gives token totals an editorial accent in Settings.
+- **Type pairing:** EB Garamond (regular/italic) carries editorial moments (HUD query, Settings title, token totals, sidebar note); Figtree is every control and body; JetBrains Mono is reserved for keycaps, technical labels, usage figures, and code. All are bundled local fonts, not remote.
+- **Quiet motion:** 120–180 ms hover/press transitions and a 180 ms HUD entrance; `prefers-reduced-motion` collapses all motion. The background-answer flow needs no looping or ambient animation.
+- **Wiri's own mark:** the looped "whirl" stroke with a warm dot is original to Wiri and is used consistently in the HUD, History eyebrow, titlebar, and generated app icon (`src-tauri/icons/app-icon.svg` → PNG/ICO/ICNS via `npx tauri icon`). It is deliberately not a waveform or a five-bar glyph.
+- **Accessibility:** visible 2 px ink focus rings on Light surfaces and iris focus rings on Dark/HUD/code; semantic buttons, labels, `role="switch"`, `role="radiogroup"` (providers, theme, verbosity, effort), expandable history rows with `aria-expanded`, scoped usage table headers, `aria-live` announcements for copy/save state, screen-reader-only helper hints, and full keyboard operation of every overlay control.
 
 `docs/references/` contains third-party screenshots collected solely for internal design study, and the research report documents their sources. They are not bundled into Wiri and are not product assets; the Wiri mark, icon, interface, and copy are original.
 
@@ -371,17 +377,20 @@ The visual direction channels the Wispr Flow language studied in [`docs/wispr-fl
 ## Known limitations and next steps
 
 - **No voice input** — Wiri is currently a typed command palette. Microphone/voice capture, push-to-talk, and hands-free modes are not implemented.
-- **One-shot answers** — no follow-up input thread or multi-turn context. **History** in Settings keeps completed query/answer pairs and lets you search, copy, delete, or clear them, but answers do not use earlier entries as context. **Regenerate** re-asks the original question; **Ask another** starts over.
-- **Streaming nuances** — reasoning/thinking content from reasoning models is ignored (only visible answer text streams). Anthropic tool-use blocks are not supported. OpenAI-compatible servers that require non-standard request fields may need an adapter.
+- **One-shot background answers** — no follow-up input thread or multi-turn context; answers do not use earlier History entries as context. Inline answer cards/editing were replaced by notifications + History, and asking the same question again creates a new entry. Only one answer request runs at a time; submitting a newer question silently supersedes an older in-flight request.
+- **Notification behaviour** — on Windows, proper toast identity requires the installed app (development builds may show PowerShell's name/icon); Focus Assist or system notification settings can suppress toasts. Clicking a toast does not open its History entry yet — open Wiri and go to **Settings → History**.
+- **Token usage caveats** — counts depend on provider usage metadata; some OpenAI-compatible servers report none, so their requests increment **Requests** with zero tokens. Prompt-cache pricing differs from raw token totals, and there are no cost estimates or budgets yet.
+- **Model effort caveats** — effort parameter support varies by model and compatible server. **Auto** sends nothing and is always safe; selecting Low/Medium/High on a model that rejects the parameter produces an error notification.
+- **History controls** — local plain-text JSON, capped at 100 entries, with no export/import or per-entry edit UI. Use delete/clear in History and reset in Token usage for privacy.
+- **Response nuances** — reasoning/thinking content from reasoning models is ignored (only visible answer text is saved/notified). Anthropic tool-use blocks are not supported. OpenAI-compatible servers that require non-standard request fields may need an adapter.
 - **Text-only prompts** — no image/file attachments or screen-context capture.
 - **No syntax highlighting** in code blocks (clean monospace display, copy affordance only). No LaTeX/math rendering.
-- **Windows integration not yet runtime-verified** (see the verification notes above); expect small focus/DPI quirks to be the first things to validate on real Windows 10/11 hardware, especially multi-monitor mixed-DPI setups and focus-stealing apps.
+- **Windows integration** — the native binary builds and Rust tests pass on Windows 11, and the installed app is the recommended way to test toasts; interactive checks for toast delivery/identity, foreground activation, blur dismissal, tray clicks, Credential Manager, autostart, and mixed-DPI multi-monitor placement still belong in a manual Windows smoke test. Expect small focus/DPI quirks to surface there first.
 - **No code signing** — installers are unsigned; SmartScreen warnings are expected until a certificate is configured. Auto-update is not wired up.
 - **Hotkey coverage** — letters, digits, F1–F24, Space, Enter, Tab, navigation keys, and arrows are supported; punctuation keys are intentionally not supported because `+` is the accelerator separator.
-- **Esc layering** — while editing, the first `Esc` cancels the edit and a second `Esc` closes the palette; the global hotkey or clicking outside always hides immediately. Other apps may behave differently; this is documented above.
 - **Provider configuration** — custom proxy settings and Azure-style query-string endpoints are not exposed; Azure OpenAI can be used via an OpenAI-compatible gateway path that accepts Bearer auth. Default model names are examples and may need updating for your account.
 - **Tray left-click while Settings is open** focuses Settings rather than hiding it; use the close button, Esc, or the hotkey to leave Settings without losing unsaved edits.
-- **Suggested next steps:** run the Windows CI workflow and do a manual Windows smoke test (hotkey, blur, tray, Credential Manager, autostart, multi-monitor); add an end-to-end Windows test or scripted WebDriver check; optional follow-up input with limited conversation context; mic/voice input; code signing + auto-update; syntax highlighting via a lightweight highlighter with local-only CSS.
+- **Suggested next steps:** open the matching History entry when a toast is clicked; export history/usage; add cost estimates and token budgets; per-provider effort labels; optional follow-up input with limited conversation context; mic/voice input; code signing + auto-update; syntax highlighting via a lightweight local highlighter.
 
 ---
 

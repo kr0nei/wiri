@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::secrets::{self, SecretError};
 use crate::settings::{Provider, Settings, Verbosity};
 use crate::state::AppState;
+use crate::usage::TokenUsage;
 use crate::EVENT_ASK_CHUNK;
 
 pub const OPENAI_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
@@ -154,29 +155,51 @@ pub fn build_endpoint(provider: Provider, base_url: &str) -> Result<String, AskE
     }
 }
 
+#[cfg(test)]
 pub fn build_request_body(
     provider: Provider,
     settings: &Settings,
     prompt: &str,
     stream: bool,
 ) -> Value {
+    build_request_body_with_usage(provider, settings, prompt, stream, stream)
+}
+
+fn build_request_body_with_usage(
+    provider: Provider,
+    settings: &Settings,
+    prompt: &str,
+    stream: bool,
+    include_usage: bool,
+) -> Value {
     let system = build_system_prompt(settings);
+    let effort = settings.effort.api_value();
     match provider {
-        Provider::Openai | Provider::OpenaiCompatible => json!({
-            "model": settings.model,
-            "messages": [
-                { "role": "system", "content": system },
-                { "role": "user", "content": prompt }
-            ],
-            "temperature": settings.temperature,
-            "stream": stream
-        }),
+        Provider::Openai | Provider::OpenaiCompatible => {
+            let mut body = json!({
+                "model": settings.model,
+                "messages": [
+                    { "role": "system", "content": system },
+                    { "role": "user", "content": prompt }
+                ],
+                "temperature": settings.temperature,
+                "stream": stream
+            });
+            if stream && include_usage {
+                // Makes OpenAI and compatible servers include a final usage chunk in SSE.
+                body["stream_options"] = json!({ "include_usage": true });
+            }
+            if let Some(effort) = effort {
+                body["reasoning_effort"] = json!(effort);
+            }
+            body
+        }
         Provider::Anthropic => {
             let max_tokens = match settings.verbosity {
                 Verbosity::Detailed => 4096,
                 _ => 2048,
             };
-            json!({
+            let mut body = json!({
                 "model": settings.model,
                 "max_tokens": max_tokens,
                 "system": system,
@@ -185,7 +208,11 @@ pub fn build_request_body(
                 ],
                 "temperature": settings.temperature,
                 "stream": stream
-            })
+            });
+            if let Some(effort) = effort {
+                body["output_config"] = json!({ "effort": effort });
+            }
+            body
         }
     }
 }
@@ -235,6 +262,52 @@ pub fn extract_response_text(provider: Provider, value: &Value) -> Option<String
     match provider {
         Provider::Openai | Provider::OpenaiCompatible => extract_openai_text(value),
         Provider::Anthropic => extract_anthropic_text(value),
+    }
+}
+
+fn openai_usage_from_value(value: &Value) -> Option<TokenUsage> {
+    let usage = value.get("usage")?;
+    let input = usage
+        .get("prompt_tokens")
+        .or_else(|| usage.get("input_tokens"))?
+        .as_u64()?;
+    let output = usage
+        .get("completion_tokens")
+        .or_else(|| usage.get("output_tokens"))?
+        .as_u64()?;
+    Some(TokenUsage::new(input, output))
+}
+
+fn anthropic_input_tokens(usage: &Value) -> Option<u64> {
+    let input = usage.get("input_tokens")?.as_u64()?;
+    let cache_creation = usage
+        .get("cache_creation_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cache_read = usage
+        .get("cache_read_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Some(
+        input
+            .saturating_add(cache_creation)
+            .saturating_add(cache_read),
+    )
+}
+
+/// Extracts provider-reported token usage from a non-streamed response body.
+pub fn extract_usage(provider: Provider, value: &Value) -> Option<TokenUsage> {
+    match provider {
+        Provider::Openai | Provider::OpenaiCompatible => openai_usage_from_value(value),
+        Provider::Anthropic => {
+            let usage = value.get("usage")?;
+            let input = anthropic_input_tokens(usage).unwrap_or(0);
+            let output = usage
+                .get("output_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            Some(TokenUsage::new(input, output))
+        }
     }
 }
 
@@ -474,7 +547,10 @@ fn map_transport_error(err: &reqwest::Error, provider: Provider) -> AskError {
     )
 }
 
-pub fn parse_non_stream_body(provider: Provider, body: &str) -> Result<String, AskError> {
+pub fn parse_non_stream_response(
+    provider: Provider,
+    body: &str,
+) -> Result<(String, TokenUsage), AskError> {
     let value: Value = serde_json::from_str(body.trim()).map_err(|_| {
         invalid_response(format!(
             "{} returned a response Wiri couldn't read. Check the model name and endpoint in Settings.",
@@ -491,7 +567,13 @@ pub fn parse_non_stream_body(provider: Provider, body: &str) -> Result<String, A
             provider_subject(provider)
         )));
     }
-    Ok(text)
+    let usage = extract_usage(provider, &value).unwrap_or_default();
+    Ok((text, usage))
+}
+
+#[cfg(test)]
+pub fn parse_non_stream_body(provider: Provider, body: &str) -> Result<String, AskError> {
+    parse_non_stream_response(provider, body).map(|(text, _usage)| text)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -683,6 +765,63 @@ fn apply_sse_event(provider: Provider, data: &str) -> Result<StreamDelta, AskErr
     }
 }
 
+/// Partial usage metadata carried by one SSE event. Missing fields leave the running total
+/// unchanged; present fields replace it (Anthropic reports cumulative output tokens).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct UsageSnapshot {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+}
+
+impl UsageSnapshot {
+    fn apply(self, usage: &mut TokenUsage) {
+        if let Some(input) = self.input_tokens {
+            usage.input_tokens = input;
+        }
+        if let Some(output) = self.output_tokens {
+            usage.output_tokens = output;
+        }
+    }
+}
+
+fn usage_snapshot_from_sse(provider: Provider, data: &str) -> UsageSnapshot {
+    let data = data.trim();
+    if data.is_empty() || data == "[DONE]" {
+        return UsageSnapshot::default();
+    }
+    let Ok(value) = serde_json::from_str::<Value>(data) else {
+        return UsageSnapshot::default();
+    };
+    match provider {
+        Provider::Openai | Provider::OpenaiCompatible => {
+            openai_usage_from_value(&value).map_or(UsageSnapshot::default(), |usage| {
+                UsageSnapshot {
+                    input_tokens: Some(usage.input_tokens),
+                    output_tokens: Some(usage.output_tokens),
+                }
+            })
+        }
+        Provider::Anthropic => match value.get("type").and_then(Value::as_str).unwrap_or("") {
+            "message_start" => {
+                let usage = value.pointer("/message/usage");
+                UsageSnapshot {
+                    input_tokens: usage.and_then(anthropic_input_tokens),
+                    output_tokens: usage
+                        .and_then(|usage| usage.get("output_tokens"))
+                        .and_then(Value::as_u64),
+                }
+            }
+            "message_delta" => UsageSnapshot {
+                input_tokens: None,
+                output_tokens: value
+                    .pointer("/usage/output_tokens")
+                    .and_then(Value::as_u64),
+            },
+            _ => UsageSnapshot::default(),
+        },
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Network execution
 // ---------------------------------------------------------------------------------------------
@@ -690,6 +829,7 @@ fn apply_sse_event(provider: Provider, data: &str) -> Result<StreamDelta, AskErr
 #[derive(Debug)]
 struct Outcome {
     text: String,
+    usage: TokenUsage,
     cancelled: bool,
 }
 
@@ -697,6 +837,7 @@ impl Outcome {
     fn cancelled() -> Self {
         Self {
             text: String::new(),
+            usage: TokenUsage::default(),
             cancelled: true,
         }
     }
@@ -758,16 +899,15 @@ fn build_http_request(
     client: &Client,
     provider: Provider,
     settings: &Settings,
-    prompt: &str,
+    body: &Value,
     api_key: Option<&str>,
 ) -> Result<RequestBuilder, AskError> {
     let endpoint = build_endpoint(provider, &settings.base_url)?;
-    let body = build_request_body(provider, settings, prompt, true);
     let builder = client
         .post(endpoint)
         .header(CONTENT_TYPE, "application/json")
         .header(ACCEPT, "text/event-stream")
-        .json(&body);
+        .json(body);
 
     match provider {
         Provider::Openai | Provider::OpenaiCompatible => Ok(match api_key {
@@ -825,12 +965,13 @@ async fn stream_sse(
     let mut parser = SseParser::new();
     let mut stream = response.bytes_stream();
     let mut full = String::new();
+    let mut usage = TokenUsage::default();
     let mut done = false;
 
     loop {
         let next = tokio::select! {
             _ = token.cancelled() => {
-                return Ok(Outcome { text: full, cancelled: true });
+                return Ok(Outcome { text: full, usage, cancelled: true });
             }
             next = stream.next() => next,
         };
@@ -844,6 +985,7 @@ async fn stream_sse(
                     if done {
                         break;
                     }
+                    usage_snapshot_from_sse(provider, &event.data).apply(&mut usage);
                     match apply_sse_event(provider, &event.data)? {
                         StreamDelta::Text(delta) => {
                             full.push_str(&delta);
@@ -864,6 +1006,7 @@ async fn stream_sse(
         };
 
         for event in events {
+            usage_snapshot_from_sse(provider, &event.data).apply(&mut usage);
             match apply_sse_event(provider, &event.data)? {
                 StreamDelta::Text(delta) => {
                     full.push_str(&delta);
@@ -889,6 +1032,7 @@ async fn stream_sse(
 
     Ok(Outcome {
         text: full,
+        usage,
         cancelled: false,
     })
 }
@@ -898,13 +1042,15 @@ fn parse_full_sse(
     request_id: Option<&str>,
     provider: Provider,
     body: &str,
-) -> Result<String, AskError> {
+) -> Result<(String, TokenUsage), AskError> {
     let mut parser = SseParser::new();
     let mut events = parser.push(body.as_bytes());
     events.extend(parser.finish());
 
     let mut full = String::new();
+    let mut usage = TokenUsage::default();
     for event in events {
+        usage_snapshot_from_sse(provider, &event.data).apply(&mut usage);
         match apply_sse_event(provider, &event.data)? {
             StreamDelta::Text(delta) => {
                 full.push_str(&delta);
@@ -922,7 +1068,7 @@ fn parse_full_sse(
             StreamDelta::Ignore => {}
         }
     }
-    Ok(full)
+    Ok((full, usage))
 }
 
 async fn run_ask(
@@ -935,21 +1081,40 @@ async fn run_ask(
     token: &CancellationToken,
 ) -> Result<Outcome, AskError> {
     let provider = settings.provider;
-    let request = build_http_request(&state.http, provider, settings, prompt, api_key)?;
+    let mut include_usage = true;
 
-    let response = tokio::select! {
-        _ = token.cancelled() => return Ok(Outcome::cancelled()),
-        response = request.send() => response.map_err(|err| map_transport_error(&err, provider))?,
-    };
+    // A few OpenAI-compatible servers reject the standard `stream_options.include_usage`
+    // field. If that specific rejection happens, retry once without it so those servers keep
+    // working (usage simply stays unreported for them).
+    let response = loop {
+        let body = build_request_body_with_usage(provider, settings, prompt, true, include_usage);
+        let request = build_http_request(&state.http, provider, settings, &body, api_key)?;
 
-    let status = response.status();
-    if !status.is_success() {
-        let body = tokio::select! {
+        let response = tokio::select! {
+            _ = token.cancelled() => return Ok(Outcome::cancelled()),
+            response = request.send() => response.map_err(|err| map_transport_error(&err, provider))?,
+        };
+
+        let status = response.status();
+        if status.is_success() {
+            break response;
+        }
+
+        let error_body = tokio::select! {
             _ = token.cancelled() => return Ok(Outcome::cancelled()),
             body = read_error_body(response) => body,
         };
-        return Err(map_status_error(status, &body, provider));
-    }
+        let lowered = error_body.to_ascii_lowercase();
+        if provider == Provider::OpenaiCompatible
+            && include_usage
+            && matches!(status.as_u16(), 400 | 422)
+            && (lowered.contains("stream_options") || lowered.contains("include_usage"))
+        {
+            include_usage = false;
+            continue;
+        }
+        return Err(map_status_error(status, &error_body, provider));
+    };
 
     let content_type = response
         .headers()
@@ -974,23 +1139,27 @@ async fn run_ask(
     if !content_type.contains("json")
         && (trimmed.starts_with("data:") || trimmed.starts_with("event:"))
     {
+        let (text, usage) = parse_full_sse(Some(app), Some(request_id), provider, &body)?;
         let outcome = Outcome {
-            text: parse_full_sse(Some(app), Some(request_id), provider, &body)?,
+            text,
+            usage,
             cancelled: false,
         };
         return finish_outcome(outcome, provider);
     }
 
-    let text = parse_non_stream_body(provider, &body)?;
+    let (text, usage) = parse_non_stream_response(provider, &body)?;
     Ok(Outcome {
         text,
+        usage,
         cancelled: false,
     })
 }
 
-/// Runs a completion. Chunks are streamed to the frontend as `ask-chunk` events; the command
-/// resolves with the full text once the provider finishes. Cancellation resolves with
-/// `cancelled: true` instead of an error.
+/// Runs a completion. Chunks are still emitted as `ask-chunk` events for compatibility, and the
+/// command resolves with the full text once the provider finishes. Cancellation resolves with
+/// `cancelled: true` instead of an error. Successful answers are saved to history and usage
+/// statistics before returning.
 pub async fn ask(
     app: AppHandle,
     state: &AppState,
@@ -1022,9 +1191,13 @@ pub async fn ask(
     match result {
         Ok(outcome) => {
             if !outcome.cancelled {
-                // History is a convenience layer: a disk error must never discard a good answer.
+                // History and usage are convenience layers: a disk error must never discard a
+                // good answer. Both are saved before the background task fires its notification.
                 if let Err(err) = state.record_history(&request_id, &prompt, &outcome.text) {
                     eprintln!("[wiri] Couldn't save answer to history: {err}");
+                }
+                if let Err(err) = state.record_usage(settings.provider, outcome.usage) {
+                    eprintln!("[wiri] Couldn't save token usage: {err}");
                 }
             }
             Ok(AskResult {
@@ -1118,6 +1291,8 @@ mod tests {
         let body = build_request_body(Provider::Openai, &settings, "Hello?", true);
         assert_eq!(body["model"], "test-model");
         assert_eq!(body["stream"], true);
+        assert_eq!(body["stream_options"]["include_usage"], true);
+        assert!(body.get("reasoning_effort").is_none());
         assert_eq!(body["messages"][0]["role"], "system");
         assert!(body["messages"][0]["content"]
             .as_str()
@@ -1129,6 +1304,7 @@ mod tests {
 
         let non_stream = build_request_body(Provider::Openai, &settings, "Hi", false);
         assert_eq!(non_stream["stream"], false);
+        assert!(non_stream.get("stream_options").is_none());
     }
 
     #[test]
@@ -1140,10 +1316,53 @@ mod tests {
         assert_eq!(body["messages"][0]["content"], "Hello?");
         assert!(body["system"].as_str().unwrap().contains("You are terse."));
         assert!(body.get("messages").unwrap().as_array().unwrap().len() == 1);
+        assert!(body.get("output_config").is_none());
 
         settings.verbosity = Verbosity::Detailed;
         let detailed = build_request_body(Provider::Anthropic, &settings, "Hello?", true);
         assert_eq!(detailed["max_tokens"], 4096);
+    }
+
+    #[test]
+    fn effort_parameters_are_sent_only_when_selected() {
+        use crate::settings::Effort;
+
+        let mut settings = sample_settings(Provider::Openai);
+        assert!(build_request_body(Provider::Openai, &settings, "Hi", true)
+            .get("reasoning_effort")
+            .is_none());
+        assert!(
+            build_request_body(Provider::Anthropic, &settings, "Hi", true)
+                .get("output_config")
+                .is_none()
+        );
+
+        settings.effort = Effort::High;
+        assert_eq!(
+            build_request_body(Provider::Openai, &settings, "Hi", true)["reasoning_effort"],
+            "high"
+        );
+        assert_eq!(
+            build_request_body(Provider::OpenaiCompatible, &settings, "Hi", true)
+                ["reasoning_effort"],
+            "high"
+        );
+        assert_eq!(
+            build_request_body(Provider::Anthropic, &settings, "Hi", true)["output_config"]
+                ["effort"],
+            "high"
+        );
+
+        settings.effort = Effort::Low;
+        assert_eq!(
+            build_request_body(Provider::Anthropic, &settings, "Hi", true)["output_config"]
+                ["effort"],
+            "low"
+        );
+        let fallback =
+            build_request_body_with_usage(Provider::OpenaiCompatible, &settings, "Hi", true, false);
+        assert!(fallback.get("stream_options").is_none());
+        assert_eq!(fallback["reasoning_effort"], "low");
     }
 
     // --- response extraction -----------------------------------------------------------------
@@ -1221,6 +1440,53 @@ mod tests {
                 .code,
             "invalid_response"
         );
+    }
+
+    #[test]
+    fn extracts_token_usage_from_non_stream_responses() {
+        let openai = json!({
+            "choices": [{ "message": { "content": "Hi" } }],
+            "usage": { "prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20 }
+        });
+        assert_eq!(
+            extract_usage(Provider::Openai, &openai),
+            Some(TokenUsage::new(12, 8))
+        );
+        assert_eq!(
+            extract_usage(
+                Provider::OpenaiCompatible,
+                &json!({
+                    "choices": [{ "message": { "content": "Hi" } }],
+                    "usage": { "input_tokens": 5, "output_tokens": 6 }
+                })
+            ),
+            Some(TokenUsage::new(5, 6))
+        );
+        assert_eq!(
+            extract_usage(Provider::Openai, &json!({ "choices": [] })),
+            None
+        );
+
+        let anthropic = json!({
+            "content": [{ "type": "text", "text": "Hi" }],
+            "usage": {
+                "input_tokens": 10,
+                "cache_creation_input_tokens": 2,
+                "cache_read_input_tokens": 4,
+                "output_tokens": 9
+            }
+        });
+        assert_eq!(
+            extract_usage(Provider::Anthropic, &anthropic),
+            Some(TokenUsage::new(16, 9))
+        );
+        assert_eq!(
+            extract_usage(Provider::Anthropic, &json!({ "content": [] })),
+            None
+        );
+
+        let (_, usage) = parse_non_stream_response(Provider::Openai, &openai.to_string()).unwrap();
+        assert_eq!(usage, TokenUsage::new(12, 8));
     }
 
     // --- SSE parser --------------------------------------------------------------------------
@@ -1398,6 +1664,49 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "invalid_response");
+    }
+
+    #[test]
+    fn collects_usage_snapshots_from_sse_events() {
+        let mut usage = TokenUsage::default();
+        usage_snapshot_from_sse(
+            Provider::Openai,
+            r#"{"choices":[{"delta":{"content":"Hi"}}]}"#,
+        )
+        .apply(&mut usage);
+        assert_eq!(usage, TokenUsage::new(0, 0));
+
+        usage_snapshot_from_sse(
+            Provider::Openai,
+            r#"{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}"#,
+        )
+        .apply(&mut usage);
+        assert_eq!(usage, TokenUsage::new(11, 7));
+
+        let mut anthropic = TokenUsage::default();
+        usage_snapshot_from_sse(
+            Provider::Anthropic,
+            r#"{"type":"message_start","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":5,"output_tokens":1}}}"#,
+        )
+        .apply(&mut anthropic);
+        assert_eq!(anthropic, TokenUsage::new(25, 1));
+        usage_snapshot_from_sse(
+            Provider::Anthropic,
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":15}}"#,
+        )
+        .apply(&mut anthropic);
+        assert_eq!(anthropic, TokenUsage::new(25, 15));
+        usage_snapshot_from_sse(Provider::Anthropic, r#"{"type":"ping"}"#).apply(&mut anthropic);
+        assert_eq!(anthropic, TokenUsage::new(25, 15));
+
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let (text, streamed_usage) = parse_full_sse(None, None, Provider::Openai, body).unwrap();
+        assert_eq!(text, "Hi");
+        assert_eq!(streamed_usage, TokenUsage::new(3, 2));
     }
 
     // --- HTTP error mapping ------------------------------------------------------------------

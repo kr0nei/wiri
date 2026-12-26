@@ -207,6 +207,39 @@
   cursor: default;
 }
 
+.hud-icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.hud__input:read-only {
+  cursor: default;
+}
+
+.hud-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 8px auto 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--error-line);
+  background: var(--card);
+  color: var(--wine);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(27, 26, 24, 0.08);
+}
+
+.hud-error svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
 .hud__title-wrap {
   flex: 1 1 auto;
   min-width: 0;

@@ -1,5 +1,6 @@
 export type Provider = "openai" | "anthropic" | "openai_compatible";
 export type Verbosity = "concise" | "balanced" | "detailed";
+export type Effort = "auto" | "low" | "medium" | "high";
 export type Theme = "light" | "dark";
 export type ViewMode = "palette" | "settings";
 
@@ -9,6 +10,7 @@ export interface Settings {
   baseUrl: string;
   systemPrompt: string;
   verbosity: Verbosity;
+  effort: Effort;
   temperature: number;
   theme: Theme;
   hotkey: string;
@@ -35,6 +37,23 @@ export interface HistoryEntry {
   answer: string;
   createdAt: number;
   updatedAt: number | null;
+}
+
+export interface ProviderUsage {
+  provider: Provider;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface TokenUsageSummary {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  providers: ProviderUsage[];
+  lastUpdatedAt: number | null;
 }
 
 export interface FrontendInit {

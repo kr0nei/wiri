@@ -1,10 +1,10 @@
 [package]
 name = "wiri"
-version = "0.2.0"
+version = "0.3.0"
 description = "Wiri — a fast, private, keyboard-first desktop AI assistant."
 authors = ["Wiri"]
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.90"
 license = "MIT"
 publish = false
 
@@ -20,6 +20,7 @@ tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-notification = "2.8.1"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 serde = { version = "1.0", features = ["derive"] }

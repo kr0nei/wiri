@@ -2,10 +2,12 @@ mod commands;
 mod history;
 mod hotkey;
 mod llm;
+mod notifications;
 mod secrets;
 mod settings;
 mod state;
 mod tray;
+mod usage;
 mod windows;
 
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -62,6 +64,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
@@ -71,8 +74,11 @@ pub fn run() {
             commands::update_history_answer,
             commands::delete_history_entry,
             commands::clear_history,
+            commands::get_usage,
+            commands::reset_usage,
             commands::frontend_ready,
             commands::ask,
+            commands::ask_in_background,
             commands::cancel_request,
             commands::hide_window,
             commands::open_settings,
@@ -86,9 +92,10 @@ pub fn run() {
             let handle = app.handle().clone();
             let loaded = Settings::load(&handle);
             let history = history::HistoryStore::load(&handle);
+            let usage = usage::UsageStore::load(&handle);
             let http = llm::build_http_client().map_err(std::io::Error::other)?;
 
-            app.manage(AppState::new(loaded.clone(), http, history));
+            app.manage(AppState::new(loaded.clone(), http, history, usage));
 
             // Register the persisted global shortcut. If another app already owns it, Wiri
             // still starts (tray works) and Settings shows the registration error.

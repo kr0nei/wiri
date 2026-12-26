@@ -180,7 +180,8 @@ pub fn summon_palette(app: &AppHandle) {
         return;
     };
     let state = app.state::<AppState>();
-    state.cancel_active();
+    // Any background answer request keeps running while the palette is open; submitting a new
+    // question cancels the previous request when it starts.
     state.set_mode(ViewMode::Palette);
 
     let anchor = active_anchor(&window);
@@ -226,7 +227,7 @@ pub fn open_settings(app: &AppHandle) {
         return;
     }
 
-    state.cancel_active();
+    // Opening Settings does not cancel a pending background answer; it will still notify.
     state.set_mode(ViewMode::Settings);
     state.set_anchor(None);
 
@@ -260,10 +261,10 @@ pub fn open_settings(app: &AppHandle) {
     );
 }
 
-/// Hides the window (never destroys it) and cancels any in-flight request.
+/// Hides the window (never destroys it). Background answer requests are intentionally left
+/// running: dismissing the palette is how a submitted question waits for its notification.
 pub fn hide_window(app: &AppHandle) {
     let state = app.state::<AppState>();
-    state.cancel_active();
     state.set_anchor(None);
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         let _ = window.hide();

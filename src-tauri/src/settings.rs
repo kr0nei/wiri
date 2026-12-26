@@ -25,7 +25,6 @@ pub enum Provider {
 }
 
 impl Provider {
-    #[cfg(test)]
     pub const ALL: [Provider; 3] = [
         Provider::Openai,
         Provider::Anthropic,
@@ -92,6 +91,31 @@ pub enum Theme {
     Dark,
 }
 
+/// How much reasoning effort Wiri asks the model to spend.
+///
+/// `Auto` sends no effort parameter at all so models/endpoints that don't support one keep
+/// working; Low/Medium/High map to each provider's own effort parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Effort {
+    #[default]
+    Auto,
+    Low,
+    Medium,
+    High,
+}
+
+impl Effort {
+    pub fn api_value(self) -> Option<&'static str> {
+        match self {
+            Effort::Auto => None,
+            Effort::Low => Some("low"),
+            Effort::Medium => Some("medium"),
+            Effort::High => Some("high"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -100,6 +124,7 @@ pub struct Settings {
     pub base_url: String,
     pub system_prompt: String,
     pub verbosity: Verbosity,
+    pub effort: Effort,
     pub temperature: f32,
     pub theme: Theme,
     pub hotkey: String,
@@ -114,6 +139,7 @@ impl Default for Settings {
             base_url: Provider::OpenaiCompatible.default_base_url().to_string(),
             system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
             verbosity: Verbosity::Balanced,
+            effort: Effort::Auto,
             temperature: DEFAULT_TEMPERATURE,
             theme: Theme::Light,
             hotkey: DEFAULT_HOTKEY.to_string(),
@@ -282,7 +308,27 @@ mod tests {
         assert!(json.contains("\"launchAtLogin\": false"));
         assert!(json.contains("\"systemPrompt\""));
         assert!(json.contains("\"theme\": \"light\""));
+        assert!(json.contains("\"effort\": \"auto\""));
         assert_eq!(Settings::from_json_str(&json).unwrap(), defaults);
+    }
+
+    #[test]
+    fn effort_round_trips_and_defaults_to_auto() {
+        let high = Settings::from_json_str(r#"{"effort":"high"}"#).unwrap();
+        assert_eq!(high.effort, Effort::High);
+        assert_eq!(high.effort.api_value(), Some("high"));
+        assert_eq!(Effort::Auto.api_value(), None);
+        assert_eq!(Effort::Low.api_value(), Some("low"));
+        assert_eq!(Effort::Medium.api_value(), Some("medium"));
+        assert_eq!(
+            Settings::from_json_str(&high.to_json_pretty().unwrap())
+                .unwrap()
+                .effort,
+            Effort::High
+        );
+
+        let legacy = Settings::from_json_str(r#"{"hotkey":"Ctrl+Shift+K"}"#).unwrap();
+        assert_eq!(legacy.effort, Effort::Auto);
     }
 
     #[test]

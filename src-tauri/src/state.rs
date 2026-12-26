@@ -6,7 +6,8 @@ use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::history::{HistoryEntry, HistoryStore};
-use crate::settings::Settings;
+use crate::settings::{Provider, Settings};
+use crate::usage::{TokenUsage, UsageStore, UsageSummary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,6 +36,7 @@ pub struct MonitorAnchor {
 pub struct AppState {
     settings: Mutex<Settings>,
     history: Mutex<HistoryStore>,
+    usage: Mutex<UsageStore>,
     mode: Mutex<ViewMode>,
     active: Mutex<Option<ActiveRequest>>,
     anchor: Mutex<Option<MonitorAnchor>>,
@@ -58,10 +60,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    pub fn new(settings: Settings, http: reqwest::Client, history: HistoryStore) -> Self {
+    pub fn new(
+        settings: Settings,
+        http: reqwest::Client,
+        history: HistoryStore,
+        usage: UsageStore,
+    ) -> Self {
         Self {
             settings: Mutex::new(settings),
             history: Mutex::new(history),
+            usage: Mutex::new(usage),
             mode: Mutex::new(ViewMode::Palette),
             active: Mutex::new(None),
             anchor: Mutex::new(None),
@@ -101,6 +109,18 @@ impl AppState {
 
     pub fn clear_history(&self) -> Result<(), String> {
         lock(&self.history).clear()
+    }
+
+    pub fn usage_summary(&self) -> UsageSummary {
+        lock(&self.usage).summary()
+    }
+
+    pub fn record_usage(&self, provider: Provider, usage: TokenUsage) -> Result<(), String> {
+        lock(&self.usage).record(provider, usage)
+    }
+
+    pub fn reset_usage(&self) -> Result<UsageSummary, String> {
+        lock(&self.usage).reset()
     }
 
     pub fn mode(&self) -> ViewMode {
@@ -213,6 +233,7 @@ mod tests {
             Settings::default(),
             reqwest::Client::new(),
             HistoryStore::in_memory(),
+            UsageStore::in_memory(),
         )
     }
 

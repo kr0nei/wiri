@@ -18,6 +18,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Gauge,
   History,
   KeyRound,
   Keyboard,
@@ -46,18 +47,20 @@ import {
   PROVIDERS,
   providerMeta,
   type AutostartChanged,
+  type Effort,
   type HistoryEntry,
   type Provider,
   type Settings,
   type SettingsInfo,
   type Theme,
+  type TokenUsageSummary,
   type Verbosity,
 } from "../lib/types";
 import { HotkeyRecorder } from "./HotkeyRecorder";
 import { MarkdownView } from "./MarkdownView";
 import { WiriMark } from "./WiriMark";
 
-const SECTION_IDS = ["provider", "appearance", "answers", "history", "shortcut"] as const;
+const SECTION_IDS = ["provider", "appearance", "answers", "history", "usage", "shortcut"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 
 const THEME_OPTIONS: { id: Theme; label: string; description: string; icon: typeof Sun }[] = [
@@ -93,6 +96,34 @@ const VERBOSITY_OPTIONS: { id: Verbosity; label: string; description: string }[]
   },
 ];
 
+const EFFORT_OPTIONS: { id: Effort; label: string; description: string }[] = [
+  {
+    id: "auto",
+    label: "Auto",
+    description: "Leaves effort to the provider — safe for models without an effort control.",
+  },
+  {
+    id: "low",
+    label: "Low",
+    description: "Faster, lighter reasoning with fewer tokens.",
+  },
+  {
+    id: "medium",
+    label: "Medium",
+    description: "Balanced reasoning effort when the model supports it.",
+  },
+  {
+    id: "high",
+    label: "High",
+    description: "More thorough reasoning for hard questions; can be slower and cost more.",
+  },
+];
+
+function formatTokenCount(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return Math.max(0, Math.round(value)).toLocaleString();
+}
+
 const TITLEBAR_DRAG_IGNORE = "button, a, input, textarea, select, [role='switch']";
 
 function ProviderGlyph({ provider }: { provider: Provider }) {
@@ -120,6 +151,7 @@ function SettingsSkeleton() {
     >
       <aside className="settings-aside">
         <div className="skeleton skeleton--eyebrow" />
+        <div className="skeleton skeleton--nav" />
         <div className="skeleton skeleton--nav" />
         <div className="skeleton skeleton--nav" />
         <div className="skeleton skeleton--nav" />
@@ -171,6 +203,13 @@ export function SettingsView() {
   const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [historyBusy, setHistoryBusy] = useState<string | null>(null);
+
+  const [usage, setUsage] = useState<TokenUsageSummary | null>(null);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const [usageError, setUsageError] = useState<string | null>(null);
+  const [usageActionError, setUsageActionError] = useState<string | null>(null);
+  const [confirmResetUsage, setConfirmResetUsage] = useState(false);
+  const [usageBusy, setUsageBusy] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollLockRef = useRef(0);
@@ -228,6 +267,23 @@ export function SettingsView() {
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+
+  const loadUsage = useCallback(async () => {
+    setUsageLoading(true);
+    setUsageError(null);
+    try {
+      const summary = await bridge.invoke<TokenUsageSummary>("get_usage");
+      setUsage(summary);
+    } catch (error) {
+      setUsageError(extractErrorMessage(error, "Wiri couldn't load token usage."));
+    } finally {
+      setUsageLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadUsage();
+  }, [loadUsage]);
 
   useEffect(() => {
     return () => {
@@ -462,6 +518,21 @@ export function SettingsView() {
     }
   };
 
+  const handleResetUsage = async () => {
+    if (usageBusy) return;
+    setUsageBusy(true);
+    setUsageActionError(null);
+    try {
+      const summary = await bridge.invoke<TokenUsageSummary>("reset_usage");
+      setUsage(summary);
+      setConfirmResetUsage(false);
+    } catch (error) {
+      setUsageActionError(extractErrorMessage(error, "Wiri couldn't reset token usage."));
+    } finally {
+      setUsageBusy(false);
+    }
+  };
+
   const hideSettingsWindow = () => {
     void bridge.invoke("hide_window").catch((error) => {
       setSaveError(extractErrorMessage(error, "Wiri couldn't close the window."));
@@ -532,6 +603,8 @@ export function SettingsView() {
   const keyConfigured = Boolean(form && info?.keysConfigured[form.provider]);
   const selectedVerbosity =
     VERBOSITY_OPTIONS.find((option) => option.id === form?.verbosity) ?? VERBOSITY_OPTIONS[1];
+  const selectedEffort =
+    EFFORT_OPTIONS.find((option) => option.id === form?.effort) ?? EFFORT_OPTIONS[0];
   const visibleHistory = filterHistory(history, historyFilter);
 
   const saveStatus = (() => {
@@ -653,6 +726,15 @@ export function SettingsView() {
                 >
                   <History size={17} strokeWidth={1.8} aria-hidden="true" />
                   <span>History</span>
+                </button>
+                <button
+                  type="button"
+                  className={`settings-nav__item${activeSection === "usage" ? " is-active" : ""}`}
+                  onClick={() => scrollToSection("usage")}
+                  aria-current={activeSection === "usage" ? "true" : undefined}
+                >
+                  <Gauge size={17} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Token usage</span>
                 </button>
                 <button
                   type="button"
@@ -1138,6 +1220,35 @@ export function SettingsView() {
 
                       <div className="well-row">
                         <div className="well-row__text">
+                          <span className="field-label" id="effort-label">
+                            Model effort
+                          </span>
+                          <p className="field-hint">{selectedEffort.description}</p>
+                        </div>
+                        <div className="well-row__control">
+                          <div
+                            className="segmented segmented--four"
+                            role="radiogroup"
+                            aria-labelledby="effort-label"
+                          >
+                            {EFFORT_OPTIONS.map((option) => (
+                              <button
+                                key={option.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={form.effort === option.id}
+                                className={`segmented__option${form.effort === option.id ? " is-active" : ""}`}
+                                onClick={() => updateForm("effort", option.id)}
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="well-row">
+                        <div className="well-row__text">
                           <label className="field-label" htmlFor="temperature-input">
                             Temperature
                           </label>
@@ -1421,9 +1532,181 @@ export function SettingsView() {
                     </div>
 
                     <p className="field-hint history-footnote">
-                      Completed answers are saved automatically, and edits update their entry. Up to{" "}
-                      {MAX_HISTORY_ENTRIES} recent entries stay on this PC.
+                      Completed answers are saved automatically. Up to {MAX_HISTORY_ENTRIES} recent
+                      entries stay on this PC.
                     </p>
+                  </section>
+
+                  {/* ------------------------------------------------------------- Token usage */}
+                  <section id="usage" className="settings-section" aria-labelledby="usage-heading">
+                    <div className="section-heading section-heading--split">
+                      <div>
+                        <h2 id="usage-heading">Token usage</h2>
+                        <p>Tokens reported by your AI providers across completed answers.</p>
+                      </div>
+                      {!usageLoading && !usageError && usage && usage.requests > 0 && (
+                        <div className="usage-heading__actions">
+                          {confirmResetUsage ? (
+                            <>
+                              <span className="history-confirm">Reset all usage?</span>
+                              <button
+                                type="button"
+                                className="text-button text-button--danger"
+                                onClick={() => void handleResetUsage()}
+                                disabled={usageBusy}
+                              >
+                                {usageBusy ? (
+                                  <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />
+                                )}
+                                Reset
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => setConfirmResetUsage(false)}
+                                disabled={usageBusy}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="link-button link-button--danger"
+                              onClick={() => {
+                                setUsageActionError(null);
+                                setConfirmResetUsage(true);
+                              }}
+                            >
+                              Reset usage
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {usageLoading && (
+                      <div className="well usage-well">
+                        <div className="history-empty" role="status">
+                          Loading token usage…
+                        </div>
+                      </div>
+                    )}
+
+                    {!usageLoading && usageError && (
+                      <div className="well usage-well">
+                        <div className="history-empty history-empty--error" role="alert">
+                          <CircleAlert size={20} strokeWidth={1.8} aria-hidden="true" />
+                          <span>{usageError}</span>
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => void loadUsage()}
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!usageLoading && !usageError && usage && (
+                      <>
+                        <div className="usage-grid">
+                          <div className="usage-stat usage-stat--primary">
+                            <span className="usage-stat__label">Total tokens</span>
+                            <strong className="usage-stat__value">
+                              {formatTokenCount(usage.totalTokens)}
+                            </strong>
+                            <span className="usage-stat__hint">Input + output</span>
+                          </div>
+                          <div className="usage-stat">
+                            <span className="usage-stat__label">Input tokens</span>
+                            <strong className="usage-stat__value">
+                              {formatTokenCount(usage.inputTokens)}
+                            </strong>
+                            <span className="usage-stat__hint">Sent to the model</span>
+                          </div>
+                          <div className="usage-stat">
+                            <span className="usage-stat__label">Output tokens</span>
+                            <strong className="usage-stat__value">
+                              {formatTokenCount(usage.outputTokens)}
+                            </strong>
+                            <span className="usage-stat__hint">Generated by the model</span>
+                          </div>
+                          <div className="usage-stat">
+                            <span className="usage-stat__label">Requests</span>
+                            <strong className="usage-stat__value">
+                              {formatTokenCount(usage.requests)}
+                            </strong>
+                            <span className="usage-stat__hint">Completed answers</span>
+                          </div>
+                        </div>
+
+                        <div className="well usage-well">
+                          {usage.requests === 0 ? (
+                            <div className="history-empty">
+                              <Gauge size={22} strokeWidth={1.6} aria-hidden="true" />
+                              <strong>No token usage yet</strong>
+                              <span>Usage appears here after Wiri completes an answer.</span>
+                            </div>
+                          ) : (
+                            <div className="usage-table-wrap">
+                              <table className="usage-table">
+                                <thead>
+                                  <tr>
+                                    <th scope="col">Provider</th>
+                                    <th scope="col">Requests</th>
+                                    <th scope="col">Input</th>
+                                    <th scope="col">Output</th>
+                                    <th scope="col">Total</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {usage.providers.map((row) => (
+                                    <tr
+                                      key={row.provider}
+                                      className={row.requests === 0 ? "is-empty" : undefined}
+                                    >
+                                      <th scope="row">
+                                        <span
+                                          className={`usage-dot usage-dot--${row.provider}`}
+                                          aria-hidden="true"
+                                        />
+                                        {providerMeta(row.provider).name}
+                                      </th>
+                                      <td>{formatTokenCount(row.requests)}</td>
+                                      <td>{formatTokenCount(row.inputTokens)}</td>
+                                      <td>{formatTokenCount(row.outputTokens)}</td>
+                                      <td className="usage-table__total">
+                                        {formatTokenCount(row.totalTokens)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+
+                        {usageActionError && (
+                          <p
+                            className="inline-feedback inline-feedback--error usage-action-error"
+                            role="alert"
+                          >
+                            <CircleAlert size={14} strokeWidth={2.1} aria-hidden="true" />
+                            {usageActionError}
+                          </p>
+                        )}
+
+                        <p className="field-hint usage-footnote">
+                          Counts come from the usage metadata each provider returns. Some
+                          OpenAI-compatible servers don't report tokens; those answers still count
+                          toward Requests. Stored locally in usage.json.
+                        </p>
+                      </>
+                    )}
                   </section>
 
                   {/* ------------------------------------------------------- Shortcut & startup */}

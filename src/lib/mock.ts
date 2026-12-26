@@ -24,6 +24,7 @@ import {
   type Settings,
   type SettingsInfo,
   type ThemeChangedPayload,
+  type TokenUsageSummary,
   type ViewMode,
 } from "./types";
 
@@ -48,6 +49,7 @@ let settings: Settings = {
   baseUrl: "http://localhost:11434/v1",
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   verbosity: "balanced",
+  effort: "auto",
   temperature: 0.4,
   theme: "light",
   hotkey: "Ctrl+Shift+Space",
@@ -63,13 +65,61 @@ const keys: Record<Provider, boolean> = {
 let history: HistoryEntry[] = [];
 let activeAsk: { id: string; cancelled: boolean } | null = null;
 
+interface MockUsage {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+function emptyUsage(): Record<Provider, MockUsage> {
+  return {
+    openai: { requests: 0, inputTokens: 0, outputTokens: 0 },
+    anthropic: { requests: 0, inputTokens: 0, outputTokens: 0 },
+    openai_compatible: { requests: 0, inputTokens: 0, outputTokens: 0 },
+  };
+}
+
+let usageCounters = emptyUsage();
+let usageLastUpdatedAt: number | null = null;
+
+function usageSummary(): TokenUsageSummary {
+  const providers = (Object.keys(usageCounters) as Provider[]).map((provider) => {
+    const row = usageCounters[provider];
+    return {
+      provider,
+      requests: row.requests,
+      inputTokens: row.inputTokens,
+      outputTokens: row.outputTokens,
+      totalTokens: row.inputTokens + row.outputTokens,
+    };
+  });
+  const inputTokens = providers.reduce((sum, row) => sum + row.inputTokens, 0);
+  const outputTokens = providers.reduce((sum, row) => sum + row.outputTokens, 0);
+  return {
+    requests: providers.reduce((sum, row) => sum + row.requests, 0),
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens + outputTokens,
+    providers,
+    lastUpdatedAt: usageLastUpdatedAt,
+  };
+}
+
+function recordMockUsage(provider: Provider, prompt: string, answer: string): void {
+  const row = usageCounters[provider];
+  row.requests += 1;
+  row.inputTokens += Math.max(1, Math.ceil(prompt.length / 4)) + 12;
+  row.outputTokens += Math.max(1, Math.ceil(answer.length / 4));
+  usageLastUpdatedAt = Date.now();
+}
+
 function info(): SettingsInfo {
   return {
     settings: { ...settings },
     keysConfigured: { ...keys },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.2.0",
+    version: "0.3.0",
   };
 }
 
@@ -141,6 +191,7 @@ function buildMockAnswer(prompt: string): string {
 async function mockAsk(prompt: string, requestId: string): Promise<AskResult> {
   if (activeAsk) activeAsk.cancelled = true;
   const state = { id: requestId, cancelled: false };
+  const provider = settings.provider;
   activeAsk = state;
 
   // Simulate a short "thinking" phase, checking for cancellation every 50ms.
@@ -198,6 +249,7 @@ async function mockAsk(prompt: string, requestId: string): Promise<AskResult> {
     },
     ...history.filter((entry) => entry.id !== requestId),
   ].slice(0, MAX_HISTORY_ENTRIES);
+  recordMockUsage(provider, prompt, full);
   return { requestId, text: full, cancelled: false };
 }
 
@@ -292,8 +344,47 @@ const mock: Bridge = {
       case "clear_history":
         history = [];
         return respond(undefined);
+      case "get_usage":
+        return respond(usageSummary());
+      case "reset_usage":
+        usageCounters = emptyUsage();
+        usageLastUpdatedAt = null;
+        return respond(usageSummary());
       case "ask":
         return respond(await mockAsk(String(args.prompt ?? ""), String(args.requestId ?? "")));
+      case "ask_in_background": {
+        const requestId = String(args.requestId ?? "");
+        const prompt = String(args.prompt ?? "");
+        const target = window as unknown as {
+          __wiriLastNotification?: { title: string; body: string };
+        };
+        void mockAsk(prompt, requestId)
+          .then((result) => {
+            if (result.cancelled) return;
+            target.__wiriLastNotification = {
+              title: "Wiri · Answer ready",
+              body: result.text
+                .replace(/```[a-z]*/g, " ")
+                .replace(/[#*`>]/g, "")
+                .replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 220),
+            };
+          })
+          .catch((error: unknown) => {
+            const message =
+              typeof error === "string"
+                ? error
+                : error && typeof error === "object" && "message" in error
+                  ? String((error as { message: unknown }).message)
+                  : "Wiri couldn't complete that request.";
+            target.__wiriLastNotification = {
+              title: "Wiri · Couldn't answer",
+              body: message,
+            };
+          });
+        return respond(undefined);
+      }
       case "cancel_request": {
         const id = String(args.requestId ?? "");
         if (activeAsk && activeAsk.id === id) {
@@ -303,7 +394,7 @@ const mock: Bridge = {
         return respond(false);
       }
       case "hide_window":
-        if (activeAsk) activeAsk.cancelled = true;
+        // Hiding the palette never cancels a background answer request.
         emit(EVENT_WINDOW_HIDDEN, null);
         return respond(undefined);
       case "open_settings":

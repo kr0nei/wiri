@@ -12,6 +12,7 @@ export function settingsEqual(a: Settings, b: Settings): boolean {
     normalizedBaseUrl(a.baseUrl) === normalizedBaseUrl(b.baseUrl) &&
     a.systemPrompt.trim() === b.systemPrompt.trim() &&
     a.verbosity === b.verbosity &&
+    a.effort === b.effort &&
     Math.abs(a.temperature - b.temperature) < 1e-6 &&
     a.theme === b.theme &&
     a.hotkey === b.hotkey &&
