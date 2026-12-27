@@ -6,7 +6,17 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Check, CircleAlert, Copy, LoaderCircle, Pencil, Plus, RefreshCw, X } from "lucide-react";
+import {
+  Check,
+  CircleAlert,
+  Copy,
+  LoaderCircle,
+  MessageSquarePlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  X,
+} from "lucide-react";
 
 import { bridge, copyTextToClipboard } from "../lib/bridge";
 import { extractErrorMessage } from "../lib/errors";
@@ -18,6 +28,7 @@ import { WiriMark } from "./WiriMark";
 
 interface AnswerViewProps {
   entry: HistoryEntry;
+  onContinue: (entry: HistoryEntry) => void;
 }
 
 function newRequestId(): string {
@@ -41,7 +52,7 @@ function autosizeEditor(element: HTMLTextAreaElement | null): void {
  * question + full Markdown answer and keeps the original Copy / Edit / Done / Cancel / Ask another
  * / ask-again behaviors. Esc or clicking away hides it, just like the earlier inline answer.
  */
-export function AnswerView({ entry }: AnswerViewProps) {
+export function AnswerView({ entry, onContinue }: AnswerViewProps) {
   const [answer, setAnswer] = useState(entry.answer);
   const [edited, setEdited] = useState(entry.updatedAt !== null);
   const [editing, setEditing] = useState(false);
@@ -529,6 +540,15 @@ export function AnswerView({ entry }: AnswerViewProps) {
                 >
                   <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
                   Edit
+                </button>
+                <button
+                  type="button"
+                  className="paper-action paper-action--iris"
+                  onClick={() => onContinue(entry)}
+                  title="Ask a follow-up using this answer as context"
+                >
+                  <MessageSquarePlus size={14} strokeWidth={2} aria-hidden="true" />
+                  Continue conversation
                 </button>
                 <button
                   type="button"

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,12 +10,19 @@ pub const HISTORY_FILE: &str = "history.json";
 pub const HISTORY_VERSION: u32 = 1;
 pub const MAX_HISTORY_ENTRIES: usize = 100;
 pub const MAX_ANSWER_CHARS: usize = 200_000;
+/// Conversation context limits for "Continue conversation" follow-ups.
+pub const MAX_CONTEXT_TURNS: usize = 8;
+pub const MAX_CONTEXT_CHARS: usize = 24_000;
+pub const MAX_CONTEXT_QUERY_CHARS: usize = 4_000;
 const MAX_ID_CHARS: usize = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     pub id: String,
+    /// Previous answer in the same continued conversation, if any.
+    #[serde(default)]
+    pub parent_id: Option<String>,
     pub query: String,
     pub answer: String,
     pub created_at: u64,
@@ -124,7 +132,15 @@ impl HistoryStore {
     }
 
     /// Saves a completed answer at the top of history, replacing any entry with the same id.
-    pub fn record(&mut self, id: &str, query: &str, answer: &str) -> Result<(), String> {
+    /// `parent_id` links a follow-up to the answer it continues; unknown/invalid parents are
+    /// ignored so a conversation simply starts fresh instead of creating a dangling link.
+    pub fn record(
+        &mut self,
+        id: &str,
+        query: &str,
+        answer: &str,
+        parent_id: Option<&str>,
+    ) -> Result<(), String> {
         validate_id(id)?;
         let query = query.trim();
         let answer = answer.trim();
@@ -136,11 +152,20 @@ impl HistoryStore {
         }
         validate_answer_length(answer)?;
 
+        let parent_id = parent_id
+            .filter(|parent| {
+                validate_id(parent).is_ok()
+                    && parent != &id
+                    && self.entries.iter().any(|entry| entry.id == *parent)
+            })
+            .map(str::to_owned);
+
         self.entries.retain(|entry| entry.id != id);
         self.entries.insert(
             0,
             HistoryEntry {
                 id: id.to_string(),
+                parent_id,
                 query: query.to_string(),
                 answer: answer.to_string(),
                 created_at: now_ms(),
@@ -149,6 +174,49 @@ impl HistoryStore {
         );
         self.entries.truncate(MAX_HISTORY_ENTRIES);
         self.persist()
+    }
+
+    /// Returns the conversation turns leading up to `parent_id` (oldest first), bounded by both
+    /// turn count and a total character budget so follow-up prompts stay a reasonable size.
+    pub fn conversation_context(&self, parent_id: Option<&str>) -> Vec<(String, String)> {
+        let Some(mut cursor) = parent_id.map(str::to_owned) else {
+            return Vec::new();
+        };
+        let mut chain: Vec<&HistoryEntry> = Vec::new();
+        let mut visited: HashSet<String> = HashSet::new();
+        while chain.len() < MAX_CONTEXT_TURNS && visited.insert(cursor.clone()) {
+            let Some(entry) = self.entries.iter().find(|entry| entry.id == cursor) else {
+                break;
+            };
+            chain.push(entry);
+            match &entry.parent_id {
+                Some(parent) => cursor = parent.clone(),
+                None => break,
+            }
+        }
+
+        // `chain` is newest -> oldest. Spend the character budget on the newest turns first,
+        // truncating a long answer if needed, then reverse into chronological order.
+        let mut budget = MAX_CONTEXT_CHARS;
+        let mut selected: Vec<(String, String)> = Vec::new();
+        for entry in chain {
+            if budget < 64 {
+                break;
+            }
+            let query = truncate_chars(entry.query.trim(), MAX_CONTEXT_QUERY_CHARS.min(budget));
+            if query.is_empty() {
+                continue;
+            }
+            budget = budget.saturating_sub(query.chars().count());
+            if budget < 32 {
+                break;
+            }
+            let answer = truncate_chars(entry.answer.trim(), budget);
+            budget = budget.saturating_sub(answer.chars().count());
+            selected.push((query, answer));
+        }
+        selected.reverse();
+        selected
     }
 
     pub fn update_answer(&mut self, id: &str, answer: &str) -> Result<HistoryEntry, String> {
@@ -174,8 +242,19 @@ impl HistoryStore {
     pub fn delete(&mut self, id: &str) -> Result<Vec<HistoryEntry>, String> {
         validate_id(id)?;
         let before = self.entries.len();
+        let removed_parent = self
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .and_then(|entry| entry.parent_id.clone());
         self.entries.retain(|entry| entry.id != id);
         if self.entries.len() != before {
+            // Splice children over the deleted answer so conversations keep their earlier context.
+            for entry in &mut self.entries {
+                if entry.parent_id.as_deref() == Some(id) {
+                    entry.parent_id = removed_parent.clone();
+                }
+            }
             self.persist()?;
         }
         Ok(self.entries.clone())
@@ -216,6 +295,18 @@ impl HistoryStore {
         }
         Ok(())
     }
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
 }
 
 fn valid_entry(entry: &HistoryEntry) -> bool {
@@ -284,14 +375,20 @@ mod tests {
         assert!(store.entries().is_empty());
 
         store
-            .record("req-1", "  What is Wiri?  ", "  A desktop assistant.  ")
+            .record(
+                "req-1",
+                "  What is Wiri?  ",
+                "  A desktop assistant.  ",
+                None,
+            )
             .unwrap();
         store
-            .record("req-2", "Second question", "Second answer")
+            .record("req-2", "Second question", "Second answer", Some("req-1"))
             .unwrap();
         let entries = store.entries();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].id, "req-2");
+        assert_eq!(entries[0].parent_id.as_deref(), Some("req-1"));
         assert_eq!(entries[0].query, "Second question");
         assert_eq!(entries[0].answer, "Second answer");
         assert_eq!(entries[0].updated_at, None);
@@ -309,6 +406,16 @@ mod tests {
             Some("A desktop assistant.".into())
         );
         assert!(reloaded.get("missing").is_none());
+        assert_eq!(
+            reloaded.conversation_context(Some("req-2")),
+            vec![
+                (
+                    "What is Wiri?".to_string(),
+                    "A desktop assistant.".to_string()
+                ),
+                ("Second question".to_string(), "Second answer".to_string()),
+            ]
+        );
 
         let updated = reloaded
             .update_answer("req-1", "  Edited answer  ")
@@ -316,6 +423,10 @@ mod tests {
         assert_eq!(updated.answer, "Edited answer");
         assert!(updated.updated_at.is_some());
         assert_eq!(reloaded.entries()[1].answer, "Edited answer");
+        assert_eq!(
+            reloaded.conversation_context(Some("req-2"))[0].1,
+            "Edited answer"
+        );
         assert!(reloaded.update_answer("missing", "x").is_err());
 
         let remaining = reloaded.delete("req-2").unwrap();
@@ -343,6 +454,7 @@ mod tests {
                     &format!("req-{index}"),
                     &format!("Question {index}"),
                     &format!("Answer {index}"),
+                    None,
                 )
                 .unwrap();
         }
@@ -351,16 +463,78 @@ mod tests {
         assert_eq!(entries[0].id, format!("req-{}", MAX_HISTORY_ENTRIES + 4));
         assert_eq!(entries.last().unwrap().id, "req-5");
 
-        assert!(store.record("bad id!", "q", "a").is_err());
-        assert!(store.record("", "q", "a").is_err());
-        assert!(store.record("req-x", "   ", "a").is_err());
-        assert!(store.record("req-x", "q", "   ").is_err());
+        assert!(store.record("bad id!", "q", "a", None).is_err());
+        assert!(store.record("", "q", "a", None).is_err());
+        assert!(store.record("req-x", "   ", "a", None).is_err());
+        assert!(store.record("req-x", "q", "   ", None).is_err());
         assert!(store.update_answer("req-x", "   ").is_err());
         assert!(store.delete("bad id!").is_err());
 
         let too_long = "a".repeat(MAX_ANSWER_CHARS + 1);
-        assert!(store.record("req-long", "q", &too_long).is_err());
+        assert!(store.record("req-long", "q", &too_long, None).is_err());
         assert_eq!(store.entries().len(), MAX_HISTORY_ENTRIES);
+    }
+
+    #[test]
+    fn conversation_context_walks_chain_and_splices_on_delete() {
+        let mut store = HistoryStore::in_memory();
+        store.record("t1", "Q1", "A1", None).unwrap();
+        store.record("t2", "Q2", "A2", Some("t1")).unwrap();
+        store.record("t3", "Q3", "A3", Some("t2")).unwrap();
+        store.record("t4", "Q4", "A4", Some("missing")).unwrap();
+        assert_eq!(store.get("t4").unwrap().parent_id, None);
+        assert!(store.conversation_context(None).is_empty());
+        assert!(store.conversation_context(Some("missing")).is_empty());
+        assert_eq!(
+            store.conversation_context(Some("t3")),
+            vec![
+                ("Q1".to_string(), "A1".to_string()),
+                ("Q2".to_string(), "A2".to_string()),
+                ("Q3".to_string(), "A3".to_string()),
+            ]
+        );
+
+        // Deleting a middle answer keeps its child linked to the grandparent.
+        store.delete("t2").unwrap();
+        assert_eq!(store.get("t3").unwrap().parent_id.as_deref(), Some("t1"));
+        assert_eq!(
+            store.conversation_context(Some("t3")),
+            vec![
+                ("Q1".to_string(), "A1".to_string()),
+                ("Q3".to_string(), "A3".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_context_is_bounded_by_turns_and_budget() {
+        let mut store = HistoryStore::in_memory();
+        let long_answer = "x".repeat(10_000);
+        let mut parent: Option<String> = None;
+        for index in 0..12 {
+            let id = format!("turn-{index}");
+            store
+                .record(
+                    &id,
+                    &format!("Question {index}"),
+                    &long_answer,
+                    parent.as_deref(),
+                )
+                .unwrap();
+            parent = Some(id);
+        }
+
+        let context = store.conversation_context(parent.as_deref());
+        assert!(!context.is_empty());
+        assert!(context.len() <= MAX_CONTEXT_TURNS);
+        let total: usize = context
+            .iter()
+            .map(|(query, answer)| query.chars().count() + answer.chars().count())
+            .sum();
+        assert!(total <= MAX_CONTEXT_CHARS, "context chars: {total}");
+        assert_eq!(context.last().unwrap().0, "Question 11");
+        assert!(context.iter().any(|(_, answer)| answer.ends_with('…')));
+        assert_ne!(context.first().unwrap().0, "Question 0");
     }
 
     #[test]
@@ -373,7 +547,7 @@ mod tests {
         assert!(store.entries().is_empty());
 
         // A new answer recovers the file with a clean, valid document.
-        store.record("req-1", "q", "a").unwrap();
+        store.record("req-1", "q", "a", None).unwrap();
         assert_eq!(
             HistoryStore::load_from_path(path.clone()).entries().len(),
             1
@@ -384,6 +558,7 @@ mod tests {
             entries: vec![
                 HistoryEntry {
                     id: "ok".into(),
+                    parent_id: None,
                     query: "q".into(),
                     answer: "a".into(),
                     created_at: 1,
@@ -391,6 +566,7 @@ mod tests {
                 },
                 HistoryEntry {
                     id: "bad id".into(),
+                    parent_id: None,
                     query: "q".into(),
                     answer: "a".into(),
                     created_at: 2,
@@ -398,6 +574,7 @@ mod tests {
                 },
                 HistoryEntry {
                     id: "blank".into(),
+                    parent_id: None,
                     query: " ".into(),
                     answer: "a".into(),
                     created_at: 3,

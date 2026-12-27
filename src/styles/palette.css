@@ -12,6 +12,73 @@
   background: transparent;
 }
 
+/* ---- Continued-conversation context chip ----------------------------------- */
+
+.conversation-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  margin: 0 0 8px;
+  padding: 6px 7px 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-2);
+  box-shadow: 0 4px 12px rgba(27, 26, 24, 0.06);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  animation: chip-in 160ms ease-out both;
+  user-select: none;
+}
+
+.conversation-context__label {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--pine-text);
+}
+
+.conversation-context__question {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.conversation-context__clear {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.conversation-context__clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.conversation-context__clear:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 /* ---- Ink HUD capsule ------------------------------------------------------- */
 
 .hud {
@@ -614,6 +681,18 @@
 
 .paper-action--soft:hover:not(:disabled) {
   background: var(--hover-strong);
+}
+
+.paper-action--iris {
+  background: var(--iris-soft);
+  border-color: var(--iris-border);
+  color: var(--ink);
+}
+
+.paper-action--iris:hover:not(:disabled) {
+  background: var(--iris);
+  border-color: var(--primary-border);
+  color: var(--ink-on-iris);
 }
 
 .paper-action--primary {

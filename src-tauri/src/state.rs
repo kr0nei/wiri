@@ -105,8 +105,18 @@ impl AppState {
         }
     }
 
-    pub fn record_history(&self, id: &str, query: &str, answer: &str) -> Result<(), String> {
-        lock(&self.history).record(id, query, answer)
+    pub fn record_history(
+        &self,
+        id: &str,
+        query: &str,
+        answer: &str,
+        parent_id: Option<&str>,
+    ) -> Result<(), String> {
+        lock(&self.history).record(id, query, answer, parent_id)
+    }
+
+    pub fn conversation_context(&self, parent_id: Option<&str>) -> Vec<(String, String)> {
+        lock(&self.history).conversation_context(parent_id)
     }
 
     pub fn update_history_answer(&self, id: &str, answer: &str) -> Result<HistoryEntry, String> {

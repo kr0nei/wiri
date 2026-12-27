@@ -162,26 +162,40 @@ pub fn build_request_body(
     prompt: &str,
     stream: bool,
 ) -> Value {
-    build_request_body_with_usage(provider, settings, prompt, stream, stream)
+    build_request_body_with_context(provider, settings, prompt, &[], stream, stream)
 }
 
-fn build_request_body_with_usage(
+fn push_conversation_messages(
+    messages: &mut Vec<Value>,
+    context: &[(String, String)],
+    prompt: &str,
+) {
+    for (query, answer) in context {
+        messages.push(json!({ "role": "user", "content": query }));
+        messages.push(json!({ "role": "assistant", "content": answer }));
+    }
+    messages.push(json!({ "role": "user", "content": prompt }));
+}
+
+fn build_request_body_with_context(
     provider: Provider,
     settings: &Settings,
     prompt: &str,
+    context: &[(String, String)],
     stream: bool,
     include_usage: bool,
 ) -> Value {
     let system = build_system_prompt(settings);
     let effort = settings.effort.api_value();
+    let mut messages: Vec<Value> = Vec::with_capacity(context.len() * 2 + 2);
+
     match provider {
         Provider::Openai | Provider::OpenaiCompatible => {
+            messages.push(json!({ "role": "system", "content": system }));
+            push_conversation_messages(&mut messages, context, prompt);
             let mut body = json!({
                 "model": settings.model,
-                "messages": [
-                    { "role": "system", "content": system },
-                    { "role": "user", "content": prompt }
-                ],
+                "messages": messages,
                 "temperature": settings.temperature,
                 "stream": stream
             });
@@ -199,13 +213,12 @@ fn build_request_body_with_usage(
                 Verbosity::Detailed => 4096,
                 _ => 2048,
             };
+            push_conversation_messages(&mut messages, context, prompt);
             let mut body = json!({
                 "model": settings.model,
                 "max_tokens": max_tokens,
                 "system": system,
-                "messages": [
-                    { "role": "user", "content": prompt }
-                ],
+                "messages": messages,
                 "temperature": settings.temperature,
                 "stream": stream
             });
@@ -1071,11 +1084,13 @@ fn parse_full_sse(
     Ok((full, usage))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_ask(
     app: &AppHandle,
     state: &AppState,
     request_id: &str,
     prompt: &str,
+    context: &[(String, String)],
     settings: &Settings,
     api_key: Option<&str>,
     token: &CancellationToken,
@@ -1087,7 +1102,14 @@ async fn run_ask(
     // field. If that specific rejection happens, retry once without it so those servers keep
     // working (usage simply stays unreported for them).
     let response = loop {
-        let body = build_request_body_with_usage(provider, settings, prompt, true, include_usage);
+        let body = build_request_body_with_context(
+            provider,
+            settings,
+            prompt,
+            context,
+            true,
+            include_usage,
+        );
         let request = build_http_request(&state.http, provider, settings, &body, api_key)?;
 
         let response = tokio::select! {
@@ -1165,10 +1187,14 @@ pub async fn ask(
     state: &AppState,
     request_id: String,
     prompt: String,
+    parent_id: Option<String>,
 ) -> Result<AskResult, AskError> {
     validate_request_id(&request_id)?;
     let prompt = validate_prompt(&prompt)?;
     let settings = state.settings();
+    // "Continue conversation" passes the previous answer's history id; earlier turns are walked
+    // through parent links and sent as user/assistant message pairs before the new question.
+    let context = state.conversation_context(parent_id.as_deref());
 
     let api_key = load_api_key(settings.provider)?;
     if api_key.is_none() && settings.provider != Provider::OpenaiCompatible {
@@ -1181,6 +1207,7 @@ pub async fn ask(
         state,
         &request_id,
         &prompt,
+        &context,
         &settings,
         api_key.as_deref(),
         &token,
@@ -1193,7 +1220,9 @@ pub async fn ask(
             if !outcome.cancelled {
                 // History and usage are convenience layers: a disk error must never discard a
                 // good answer. Both are saved before the background task fires its notification.
-                if let Err(err) = state.record_history(&request_id, &prompt, &outcome.text) {
+                if let Err(err) =
+                    state.record_history(&request_id, &prompt, &outcome.text, parent_id.as_deref())
+                {
                     eprintln!("[wiri] Couldn't save answer to history: {err}");
                 }
                 if let Err(err) = state.record_usage(settings.provider, outcome.usage) {
@@ -1359,10 +1388,69 @@ mod tests {
                 ["effort"],
             "low"
         );
-        let fallback =
-            build_request_body_with_usage(Provider::OpenaiCompatible, &settings, "Hi", true, false);
+        let fallback = build_request_body_with_context(
+            Provider::OpenaiCompatible,
+            &settings,
+            "Hi",
+            &[],
+            true,
+            false,
+        );
         assert!(fallback.get("stream_options").is_none());
         assert_eq!(fallback["reasoning_effort"], "low");
+    }
+
+    #[test]
+    fn request_body_includes_conversation_context() {
+        let settings = sample_settings(Provider::Openai);
+        let context = vec![
+            ("First question".to_string(), "First answer".to_string()),
+            ("Second question".to_string(), "Second answer".to_string()),
+        ];
+
+        let openai = build_request_body_with_context(
+            Provider::Openai,
+            &settings,
+            "Follow-up",
+            &context,
+            true,
+            true,
+        );
+        let messages = openai["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 6);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(messages[1]["content"], "First question");
+        assert_eq!(messages[2]["role"], "assistant");
+        assert_eq!(messages[2]["content"], "First answer");
+        assert_eq!(messages[3]["role"], "user");
+        assert_eq!(messages[3]["content"], "Second question");
+        assert_eq!(messages[4]["role"], "assistant");
+        assert_eq!(messages[4]["content"], "Second answer");
+        assert_eq!(messages[5]["role"], "user");
+        assert_eq!(messages[5]["content"], "Follow-up");
+
+        let anthropic = build_request_body_with_context(
+            Provider::Anthropic,
+            &settings,
+            "Follow-up",
+            &context,
+            false,
+            false,
+        );
+        let messages = anthropic["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 5);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[0]["content"], "First question");
+        assert_eq!(messages[1]["role"], "assistant");
+        assert_eq!(messages[1]["content"], "First answer");
+        assert_eq!(messages[2]["role"], "user");
+        assert_eq!(messages[2]["content"], "Second question");
+        assert_eq!(messages[3]["role"], "assistant");
+        assert_eq!(messages[3]["content"], "Second answer");
+        assert_eq!(messages[4]["role"], "user");
+        assert_eq!(messages[4]["content"], "Follow-up");
+        assert!(anthropic.get("system").is_some());
     }
 
     // --- response extraction -----------------------------------------------------------------

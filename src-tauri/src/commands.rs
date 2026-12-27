@@ -216,8 +216,9 @@ pub async fn ask(
     state: State<'_, AppState>,
     request_id: String,
     prompt: String,
+    parent_id: Option<String>,
 ) -> Result<AskResult, AskError> {
-    llm::ask(app, &state, request_id, prompt).await
+    llm::ask(app, &state, request_id, prompt, parent_id).await
 }
 
 /// Starts an answer request in the background and returns immediately. The palette hides right
@@ -225,13 +226,18 @@ pub async fn ask(
 /// notification when the answer arrives (or when the request fails). Cancelled requests do not
 /// notify, so asking a new question silently supersedes a previous in-flight one.
 #[tauri::command]
-pub fn ask_in_background(app: AppHandle, request_id: String, prompt: String) {
+pub fn ask_in_background(
+    app: AppHandle,
+    request_id: String,
+    prompt: String,
+    parent_id: Option<String>,
+) {
     let task_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let llm_app = task_app.clone();
         let result = {
             let state = task_app.state::<AppState>();
-            llm::ask(llm_app, &state, request_id, prompt).await
+            llm::ask(llm_app, &state, request_id, prompt, parent_id).await
         };
         match result {
             Ok(result) => {

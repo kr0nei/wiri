@@ -10,6 +10,7 @@ import {
   EVENT_THEME_CHANGED,
   EVENT_VIEW_CHANGED,
   EVENT_WINDOW_HIDDEN,
+  type ConversationSeed,
   type FrontendInit,
   type HistoryEntry,
   type Theme,
@@ -23,6 +24,7 @@ export default function App() {
   const [view, setView] = useState<View>("loading");
   const [theme, setTheme] = useState<Theme>("light");
   const [answerEntry, setAnswerEntry] = useState<HistoryEntry | null>(null);
+  const [paletteSeed, setPaletteSeed] = useState<ConversationSeed | null>(null);
   // Remounting the active view resets its state between summons:
   // palette state (question, errors) never leaks into the next session.
   const [paletteKey, setPaletteKey] = useState(0);
@@ -46,6 +48,7 @@ export default function App() {
       try {
         keep(
           await bridge.listen(EVENT_PALETTE_SUMMON, () => {
+            setPaletteSeed(null);
             setAnswerEntry(null);
             setView("palette");
             setPaletteKey((key) => key + 1);
@@ -62,6 +65,7 @@ export default function App() {
         keep(
           await bridge.listen<ViewChangedPayload>(EVENT_VIEW_CHANGED, (payload) => {
             if (payload.view === "settings") {
+              setPaletteSeed(null);
               setView("settings");
               setSettingsKey((key) => key + 1);
             }
@@ -70,6 +74,7 @@ export default function App() {
         keep(
           await bridge.listen(EVENT_WINDOW_HIDDEN, () => {
             // Reset immediately while hidden so stale answers can never flash on re-summon.
+            setPaletteSeed(null);
             setAnswerEntry(null);
             setView("palette");
             setPaletteKey((key) => key + 1);
@@ -116,8 +121,26 @@ export default function App() {
   }
 
   if (view === "answer" && answerEntry) {
-    return <AnswerView key={answerKey} entry={answerEntry} />;
+    return (
+      <AnswerView
+        key={answerKey}
+        entry={answerEntry}
+        onContinue={(entry) => {
+          // Return to the palette with the previous answer as conversation context.
+          setPaletteSeed({ parentId: entry.id, question: entry.query });
+          setAnswerEntry(null);
+          setView("palette");
+          setPaletteKey((key) => key + 1);
+        }}
+      />
+    );
   }
 
-  return <PaletteView key={paletteKey} />;
+  return (
+    <PaletteView
+      key={paletteKey}
+      initialConversation={paletteSeed}
+      onInitialConversationConsumed={() => setPaletteSeed(null)}
+    />
+  );
 }

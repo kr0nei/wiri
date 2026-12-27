@@ -12,6 +12,7 @@ import {
   CircleAlert,
   Copy,
   LoaderCircle,
+  MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
@@ -37,6 +38,7 @@ import {
   type AskChunk,
   type AskError,
   type AskResult,
+  type ConversationSeed,
   type SettingsInfo,
 } from "../lib/types";
 import { MarkdownView } from "./MarkdownView";
@@ -69,8 +71,21 @@ function autosizeEditor(element: HTMLTextAreaElement | null): void {
   element.style.overflowY = element.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
-export function PaletteView() {
+interface PaletteViewProps {
+  /** Set when "Continue conversation" is clicked on a reopened answer card. */
+  initialConversation?: ConversationSeed | null;
+  onInitialConversationConsumed?: () => void;
+}
+
+export function PaletteView({
+  initialConversation = null,
+  onInitialConversationConsumed,
+}: PaletteViewProps) {
   const [phase, setPhase] = useState<Phase>("idle");
+  // Non-null while the next question continues from a previous answer (parent history id).
+  const [conversation, setConversation] = useState<ConversationSeed | null>(
+    initialConversation,
+  );
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [answer, setAnswer] = useState("");
@@ -122,6 +137,14 @@ export function PaletteView() {
       window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = null;
     }
+  }, []);
+
+  // A conversation seed from a reopened answer card is copied into local state above; clear the
+  // seed in App right away so the next summon starts a fresh conversation.
+  useEffect(() => {
+    if (initialConversation) onInitialConversationConsumed?.();
+    // Intentionally mount-only: later prop changes should not reset local conversation state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Read the saved answer mode on every summon (Settings may have changed it since last time).
@@ -308,6 +331,7 @@ export function PaletteView() {
           await bridge.invoke("ask_in_background", {
             requestId: newRequestId(),
             prompt: question,
+            parentId: conversation?.parentId ?? null,
           });
           setQuery("");
           try {
@@ -359,6 +383,7 @@ export function PaletteView() {
         const result = await bridge.invoke<AskResult>("ask", {
           requestId,
           prompt: question,
+          parentId: conversation?.parentId ?? null,
         });
         if (requestIdRef.current !== requestId) return;
         requestIdRef.current = null;
@@ -392,7 +417,15 @@ export function PaletteView() {
         setPhase("error");
       }
     },
-    [query, backgroundMode, backgroundStarting, clearCopyTimer, clearStopTimer, clearSavedTimer],
+    [
+      query,
+      backgroundMode,
+      backgroundStarting,
+      conversation,
+      clearCopyTimer,
+      clearStopTimer,
+      clearSavedTimer,
+    ],
   );
 
   const stop = useCallback(() => {
@@ -428,6 +461,7 @@ export function PaletteView() {
     setAnswer("");
     setOriginalAnswer("");
     setHistoryId(null);
+    setConversation(null);
     setEditing(false);
     setDraft("");
     setError(null);
@@ -437,6 +471,30 @@ export function PaletteView() {
     setSavedFlash(false);
     setAnnouncement("");
   }, [clearCopyTimer, clearStopTimer, clearSavedTimer]);
+
+  const continueConversation = useCallback(() => {
+    if (!historyId || !submittedQuery.trim()) return;
+    clearStopTimer();
+    clearCopyTimer();
+    clearSavedTimer();
+    requestIdRef.current = null;
+    selectAllOnEditRef.current = false;
+    setConversation({ parentId: historyId, question: submittedQuery });
+    setPhase("idle");
+    setQuery("");
+    setSubmittedQuery("");
+    setAnswer("");
+    setOriginalAnswer("");
+    setHistoryId(null);
+    setEditing(false);
+    setDraft("");
+    setError(null);
+    setStopping(false);
+    setCopied(false);
+    setCopyFailed(false);
+    setSavedFlash(false);
+    setAnnouncement("Continuing conversation. Type a follow-up.");
+  }, [historyId, submittedQuery, clearCopyTimer, clearStopTimer, clearSavedTimer]);
 
   const editQuestion = useCallback(() => {
     clearCopyTimer();
@@ -668,6 +726,23 @@ export function PaletteView() {
 
   return (
     <div className={`palette-stage palette-stage--${phase}`} ref={stageRef} onMouseDown={handleBackdropMouseDown}>
+      {phase === "idle" && conversation && (
+        <div className="conversation-context" role="status">
+          <span className="conversation-context__label">Continuing</span>
+          <span className="conversation-context__question" title={conversation.question}>
+            {conversation.question}
+          </span>
+          <button
+            type="button"
+            className="conversation-context__clear"
+            onClick={() => setConversation(null)}
+            aria-label="Stop continuing conversation"
+            title="Start a new conversation"
+          >
+            <X size={13} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {/* ------------------------------------------------------------------ Ink HUD */}
       <div className={`hud hud--${hudMode}`} onMouseDown={startDrag}>
         {phase === "idle" ? (
@@ -686,8 +761,8 @@ export function PaletteView() {
               }}
               onKeyDown={handleInputKeyDown}
               rows={1}
-              placeholder="Ask Wiri anything…"
-              aria-label="Ask Wiri anything"
+              placeholder={conversation ? "Ask a follow-up…" : "Ask Wiri anything…"}
+              aria-label={conversation ? "Ask a follow-up" : "Ask Wiri anything"}
               maxLength={MAX_PROMPT_CHARS}
               autoComplete="off"
               autoCorrect="off"
@@ -973,6 +1048,16 @@ export function PaletteView() {
                     >
                       <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
                       Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="paper-action paper-action--iris"
+                      onClick={continueConversation}
+                      disabled={!historyId}
+                      title="Ask a follow-up using this answer as context"
+                    >
+                      <MessageSquarePlus size={14} strokeWidth={2} aria-hidden="true" />
+                      Continue conversation
                     </button>
                     <button
                       type="button"

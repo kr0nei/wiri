@@ -6,6 +6,7 @@ import type { HistoryEntry } from "./types";
 const entries: HistoryEntry[] = [
   {
     id: "newer",
+    parentId: "older",
     query: "How do I make pour-over coffee?",
     answer: "Use a medium grind and pour slowly.",
     createdAt: 1_700_000_000_000,
@@ -13,6 +14,7 @@ const entries: HistoryEntry[] = [
   },
   {
     id: "older",
+    parentId: null,
     query: "Explain HTTPS",
     answer: "HTTPS encrypts traffic and proves identity.",
     createdAt: 1_600_000_000_000,

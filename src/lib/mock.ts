@@ -123,7 +123,7 @@ function info(): SettingsInfo {
     keysConfigured: { ...keys },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.4.0",
+    version: "0.5.0",
   };
 }
 
@@ -192,7 +192,11 @@ function buildMockAnswer(prompt: string): string {
   ].join("\n");
 }
 
-async function mockAsk(prompt: string, requestId: string): Promise<AskResult> {
+async function mockAsk(
+  prompt: string,
+  requestId: string,
+  parentId: string | null = null,
+): Promise<AskResult> {
   if (activeAsk) activeAsk.cancelled = true;
   const state = { id: requestId, cancelled: false };
   const provider = settings.provider;
@@ -243,9 +247,12 @@ async function mockAsk(prompt: string, requestId: string): Promise<AskResult> {
     return { requestId, text: full, cancelled: true };
   }
   if (activeAsk === state) activeAsk = null;
+  const validParent =
+    parentId && history.some((entry) => entry.id === parentId) ? parentId : null;
   history = [
     {
       id: requestId,
+      parentId: validParent,
       query: prompt.trim(),
       answer: full,
       createdAt: Date.now(),
@@ -354,16 +361,28 @@ const mock: Bridge = {
         usageCounters = emptyUsage();
         usageLastUpdatedAt = null;
         return respond(usageSummary());
-      case "ask":
-        return respond(await mockAsk(String(args.prompt ?? ""), String(args.requestId ?? "")));
+      case "ask": {
+        const parentId = typeof args.parentId === "string" ? args.parentId : null;
+        const prompt = String(args.prompt ?? "");
+        (
+          window as unknown as { __wiriLastAskRequest?: { prompt: string; parentId: string | null } }
+        ).__wiriLastAskRequest = { prompt, parentId };
+        return respond(
+          await mockAsk(prompt, String(args.requestId ?? ""), parentId),
+        );
+      }
       case "ask_in_background": {
         const requestId = String(args.requestId ?? "");
         const prompt = String(args.prompt ?? "");
+        const parentId = typeof args.parentId === "string" ? args.parentId : null;
+        (
+          window as unknown as { __wiriLastAskRequest?: { prompt: string; parentId: string | null } }
+        ).__wiriLastAskRequest = { prompt, parentId };
         const target = window as unknown as {
           __wiriLastNotification?: { title: string; body: string };
           __wiriMockNotificationClick?: () => void;
         };
-        void mockAsk(prompt, requestId)
+        void mockAsk(prompt, requestId, parentId)
           .then((result) => {
             if (result.cancelled) return;
             target.__wiriLastNotification = {
@@ -456,4 +475,7 @@ export function installMockBridge(): void {
   setMockBridge(mock);
   // Handy for manual QA in the browser console.
   (window as unknown as { __wiriMockEmit?: typeof emit }).__wiriMockEmit = emit;
+  (
+    window as unknown as { __wiriMockHistory?: () => HistoryEntry[] }
+  ).__wiriMockHistory = () => history.map((entry) => ({ ...entry }));
 }

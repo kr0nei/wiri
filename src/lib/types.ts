@@ -34,10 +34,16 @@ export interface SettingsInfo {
 
 export interface HistoryEntry {
   id: string;
+  parentId: string | null;
   query: string;
   answer: string;
   createdAt: number;
   updatedAt: number | null;
+}
+
+export interface ConversationSeed {
+  parentId: string;
+  question: string;
 }
 
 export interface ProviderUsage {
