@@ -7,8 +7,9 @@
  */
 import { setMockBridge, type Bridge } from "./bridge";
 import {
+  EVENT_ASK_ACTIVITY,
   EVENT_ASK_CHUNK,
-  EVENT_ASK_STATUS,
+  EVENT_ASK_ENGINE,
   EVENT_AUTOSTART_CHANGED,
   EVENT_PALETTE_SUMMON,
   EVENT_SHOW_ANSWER,
@@ -17,10 +18,11 @@ import {
   EVENT_WINDOW_HIDDEN,
   DEFAULT_SYSTEM_PROMPT,
   MAX_HISTORY_ENTRIES,
+  type AskActivity,
   type AskChunk,
+  type AskEngine,
   type AskError,
   type AskResult,
-  type AskStatus,
   type AutostartChanged,
   type HistoryEntry,
   type Provider,
@@ -135,7 +137,7 @@ function info(): SettingsInfo {
     opencode: { ...opencodeInfo },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.6.0",
+    version: "0.6.1",
   };
 }
 
@@ -217,15 +219,36 @@ async function mockAsk(
     window as unknown as { __wiriLastAskEngine?: string }
   ).__wiriLastAskEngine = useOpencode ? "opencode" : "api";
   activeAsk = state;
+  if (useOpencode) {
+    emit(EVENT_ASK_ENGINE, { requestId, engine: "opencode" } satisfies AskEngine);
+  }
 
-  // Simulate a short "thinking" phase, checking for cancellation every 50ms.
-  for (let waited = 0; waited < 850; waited += 50) {
+  // Simulate a short "thinking" phase with a couple of tool-activity entries.
+  for (let waited = 0; waited < 1200; waited += 50) {
     if (state.cancelled) return { requestId, text: "", cancelled: true };
-    if (useOpencode && waited === 300) {
-      emit(EVENT_ASK_STATUS, {
+    if (useOpencode && waited === 250) {
+      emit(EVENT_ASK_ACTIVITY, {
         requestId,
-        status: "Searching the web…",
-      } satisfies AskStatus);
+        id: "mock-websearch",
+        tool: "websearch",
+        label: "Searching the web",
+        detail: "pour-over coffee grind size and water ratio",
+        status: "completed",
+        durationMs: 1340,
+        error: null,
+      } satisfies AskActivity);
+    }
+    if (useOpencode && waited === 700) {
+      emit(EVENT_ASK_ACTIVITY, {
+        requestId,
+        id: "mock-execute",
+        tool: "execute",
+        label: "Running code",
+        detail: "const r = await fetch(\"https://example.com\"); …",
+        status: "completed",
+        durationMs: 420,
+        error: null,
+      } satisfies AskActivity);
     }
     await sleep(50);
   }

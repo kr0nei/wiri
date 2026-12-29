@@ -8,17 +8,25 @@ import {
 } from "react";
 import {
   ArrowUp,
+  Bot,
   Check,
   CircleAlert,
+  Code2,
   Copy,
+  FileText,
+  FolderSearch,
+  Globe,
   LoaderCircle,
   MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
   RotateCw,
+  Search,
   Settings2,
   Square,
+  Terminal,
+  Wrench,
   X,
 } from "lucide-react";
 
@@ -33,13 +41,15 @@ import {
 import { isCopyShortcut } from "../lib/hotkey";
 import { normalizeAnswer } from "../lib/markdown";
 import {
+  EVENT_ASK_ACTIVITY,
   EVENT_ASK_CHUNK,
-  EVENT_ASK_STATUS,
+  EVENT_ASK_ENGINE,
   MAX_PROMPT_CHARS,
+  type AskActivity,
   type AskChunk,
+  type AskEngine,
   type AskError,
   type AskResult,
-  type AskStatus,
   type ConversationSeed,
   type SettingsInfo,
 } from "../lib/types";
@@ -73,6 +83,47 @@ function autosizeEditor(element: HTMLTextAreaElement | null): void {
   element.style.overflowY = element.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
+function activityIcon(tool: string) {
+  switch (tool) {
+    case "websearch":
+    case "web_search":
+      return Search;
+    case "execute":
+    case "code":
+      return Code2;
+    case "shell":
+    case "bash":
+      return Terminal;
+    case "read":
+      return FileText;
+    case "webfetch":
+    case "web_fetch":
+      return Globe;
+    case "grep":
+    case "glob":
+    case "list":
+      return FolderSearch;
+    case "task":
+    case "subagent":
+      return Bot;
+    case "edit":
+    case "write":
+    case "patch":
+      return Pencil;
+    default:
+      return Wrench;
+  }
+}
+
+function formatActivityDuration(ms: number | null): string | null {
+  if (ms === null || !Number.isFinite(ms)) return null;
+  if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return seconds < 10 ? `${seconds.toFixed(1)}s` : `${Math.round(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${Math.round(seconds % 60)}s`;
+}
+
 interface PaletteViewProps {
   /** Set when "Continue conversation" is clicked on a reopened answer card. */
   initialConversation?: ConversationSeed | null;
@@ -97,8 +148,9 @@ export function PaletteView({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<AskError | null>(null);
   const [stopping, setStopping] = useState(false);
-  // Progress label for engine tool calls (for example "Searching the web…").
-  const [thinkingStatus, setThinkingStatus] = useState<string | null>(null);
+  // Set to "opencode" once the agent engine starts, which enables the activity window.
+  const [engine, setEngine] = useState<string | null>(null);
+  const [activities, setActivities] = useState<AskActivity[]>([]);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -111,6 +163,7 @@ export function PaletteView({
   const stageRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const activityListRef = useRef<HTMLUListElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -177,11 +230,12 @@ export function PaletteView({
       .catch(() => {});
   }, [phase]);
 
-  // Subscribe to streamed chunks and tool-progress labels for the duration of this palette session.
+  // Subscribe to streamed chunks, engine selection, and tool activity for this palette session.
   useEffect(() => {
     let disposed = false;
     let unlistenChunk: (() => void) | null = null;
-    let unlistenStatus: (() => void) | null = null;
+    let unlistenEngine: (() => void) | null = null;
+    let unlistenActivity: (() => void) | null = null;
     listenerReadyRef.current = bridge
       .listen<AskChunk>(EVENT_ASK_CHUNK, (chunk) => {
         if (!chunk.delta || chunk.requestId !== requestIdRef.current) return;
@@ -193,22 +247,44 @@ export function PaletteView({
       })
       .catch((err) => console.warn("Wiri couldn't subscribe to answer updates", err));
     void bridge
-      .listen<AskStatus>(EVENT_ASK_STATUS, (update) => {
+      .listen<AskEngine>(EVENT_ASK_ENGINE, (update) => {
         if (disposed || update.requestId !== requestIdRef.current) return;
-        const status = update.status.trim();
-        if (status) setThinkingStatus(status);
+        if (update.engine.trim()) setEngine(update.engine);
       })
       .then((off) => {
         if (disposed) off();
-        else unlistenStatus = off;
+        else unlistenEngine = off;
       })
-      .catch((err) => console.warn("Wiri couldn't subscribe to answer progress", err));
+      .catch((err) => console.warn("Wiri couldn't subscribe to the answer engine", err));
+    void bridge
+      .listen<AskActivity>(EVENT_ASK_ACTIVITY, (activity) => {
+        if (disposed || activity.requestId !== requestIdRef.current) return;
+        setActivities((previous) => {
+          const index = previous.findIndex((entry) => entry.id === activity.id);
+          if (index < 0) return [...previous, activity];
+          const next = [...previous];
+          next[index] = activity;
+          return next;
+        });
+      })
+      .then((off) => {
+        if (disposed) off();
+        else unlistenActivity = off;
+      })
+      .catch((err) => console.warn("Wiri couldn't subscribe to tool activity", err));
     return () => {
       disposed = true;
       if (unlistenChunk) unlistenChunk();
-      if (unlistenStatus) unlistenStatus();
+      if (unlistenEngine) unlistenEngine();
+      if (unlistenActivity) unlistenActivity();
     };
   }, []);
+
+  // Keep the newest activity visible inside the small log window.
+  useEffect(() => {
+    const list = activityListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [activities]);
 
   // Cancel in-flight work and clear timers when this palette session unmounts.
   useEffect(() => {
@@ -381,7 +457,8 @@ export function PaletteView({
       clearCopyTimer();
       clearSavedTimer();
       setStopping(false);
-      setThinkingStatus(null);
+      setEngine(null);
+      setActivities([]);
       setError(null);
       setEditing(false);
       setDraft("");
@@ -410,7 +487,6 @@ export function PaletteView({
         requestIdRef.current = null;
         clearStopTimer();
         setStopping(false);
-        setThinkingStatus(null);
 
         if (result.cancelled) {
           setHistoryId(null);
@@ -434,7 +510,6 @@ export function PaletteView({
         requestIdRef.current = null;
         clearStopTimer();
         setStopping(false);
-        setThinkingStatus(null);
         setHistoryId(null);
         setError(normalizeAskError(err));
         setPhase("error");
@@ -463,7 +538,8 @@ export function PaletteView({
       if (requestIdRef.current !== id) return;
       requestIdRef.current = null;
       setStopping(false);
-      setThinkingStatus(null);
+      setEngine(null);
+      setActivities([]);
       setHistoryId(null);
       setPhase("idle");
       setAnswer("");
@@ -490,7 +566,8 @@ export function PaletteView({
     setDraft("");
     setError(null);
     setStopping(false);
-    setThinkingStatus(null);
+    setEngine(null);
+    setActivities([]);
     setCopied(false);
     setCopyFailed(false);
     setSavedFlash(false);
@@ -515,7 +592,8 @@ export function PaletteView({
     setDraft("");
     setError(null);
     setStopping(false);
-    setThinkingStatus(null);
+    setEngine(null);
+    setActivities([]);
     setCopied(false);
     setCopyFailed(false);
     setSavedFlash(false);
@@ -537,7 +615,8 @@ export function PaletteView({
     setDraft("");
     setError(null);
     setStopping(false);
-    setThinkingStatus(null);
+    setEngine(null);
+    setActivities([]);
     setCopied(false);
     setCopyFailed(false);
     setSavedFlash(false);
@@ -746,6 +825,7 @@ export function PaletteView({
   const hasUnsavedEdits = editing && normalizeAnswer(draft) !== normalizeAnswer(answer);
   const copyLabel = copied ? "Copied" : copyFailed ? "Copy failed" : "Copy";
   const streaming = phase === "thinking";
+  const showActivity = phase === "thinking" && engine === "opencode";
   const showPaper = (phase === "thinking" && answer.length > 0) || phase === "answer";
   const hudMode = phase === "idle" ? "idle" : phase === "thinking" ? "working" : phase === "error" ? "error" : "answer";
   const offersSettings = error ? errorOffersSettings(error) : false;
@@ -843,11 +923,7 @@ export function PaletteView({
             </div>
             <div className="hud__title-wrap">
               <span className="hud__eyebrow">
-                {phase === "thinking"
-                  ? stopping
-                    ? "Stopping…"
-                    : (thinkingStatus ?? "Thinking…")
-                  : "You asked"}
+                {phase === "thinking" ? (stopping ? "Stopping…" : "Thinking…") : "You asked"}
               </span>
               <span className="hud__title" title={submittedQuery}>
                 {submittedQuery}
@@ -879,6 +955,68 @@ export function PaletteView({
           </>
         )}
       </div>
+
+      {/* ------------------------------------------------------ Engine tool activity log */}
+      {showActivity && (
+        <section className="activity-card" aria-label="OpenCode activity" aria-live="polite">
+          <header className="activity-head">
+            <span className="activity-eyebrow">
+              <WiriMark size={12} className="activity-eyebrow__mark" dotColor="var(--pine-text)" />
+              Wiri · Activity
+            </span>
+            <span className="activity-engine">OpenCode</span>
+          </header>
+          <ul className="activity-list" ref={activityListRef}>
+            {activities.map((activity) => {
+              const Icon = activityIcon(activity.tool);
+              const duration = formatActivityDuration(activity.durationMs);
+              return (
+                <li
+                  key={activity.id}
+                  className={`activity-row activity-row--${activity.status}`}
+                >
+                  <span className="activity-row__icon" aria-hidden="true">
+                    <Icon size={14} strokeWidth={1.9} />
+                  </span>
+                  <div className="activity-row__text">
+                    <span className="activity-row__label">{activity.label}</span>
+                    {activity.detail && (
+                      <span className="activity-row__detail" title={activity.detail}>
+                        {activity.detail}
+                      </span>
+                    )}
+                    {activity.status === "error" && activity.error && (
+                      <span className="activity-row__error">{activity.error}</span>
+                    )}
+                  </div>
+                  <span className="activity-row__meta">
+                    {duration && <span className="activity-row__duration">{duration}</span>}
+                    {activity.status === "error" ? (
+                      <CircleAlert size={13} strokeWidth={2.1} aria-label="Failed" />
+                    ) : activity.status === "running" ? (
+                      <LoaderCircle size={13} className="spin" aria-label="Running" />
+                    ) : (
+                      <Check size={13} strokeWidth={2.4} aria-label="Done" />
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+            {!activities.some((activity) => activity.status === "running") && (
+              <li className="activity-row activity-row--active">
+                <span className="activity-row__icon" aria-hidden="true">
+                  <LoaderCircle size={14} className="spin" />
+                </span>
+                <div className="activity-row__text">
+                  <span className="activity-row__label">
+                    {activities.length === 0 ? "Thinking…" : "Working…"}
+                  </span>
+                </div>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
 
       {/* ---------------------------------------------------- Paper answer (stream + final) */}
       {showPaper && (

@@ -86,9 +86,20 @@ export interface AskChunk {
   delta: string;
 }
 
-export interface AskStatus {
+export interface AskEngine {
   requestId: string;
-  status: string;
+  engine: string;
+}
+
+export interface AskActivity {
+  requestId: string;
+  id: string;
+  tool: string;
+  label: string;
+  detail: string;
+  status: "completed" | "error" | "running" | string;
+  durationMs: number | null;
+  error: string | null;
 }
 
 export interface AskResult {
@@ -113,7 +124,8 @@ export interface ViewChangedPayload {
 }
 
 export const EVENT_ASK_CHUNK = "ask-chunk";
-export const EVENT_ASK_STATUS = "ask-status";
+export const EVENT_ASK_ACTIVITY = "ask-activity";
+export const EVENT_ASK_ENGINE = "ask-engine";
 export const EVENT_SHOW_ANSWER = "show-answer";
 export const EVENT_PALETTE_SUMMON = "palette-summon";
 export const EVENT_VIEW_CHANGED = "view-changed";

@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -10,19 +13,68 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::llm::{build_system_prompt, AskError, AskStatus};
+use crate::llm::{build_system_prompt, AskActivity, AskEngine, AskError};
 use crate::settings::Settings;
 use crate::usage::TokenUsage;
-use crate::EVENT_ASK_STATUS;
+use crate::{EVENT_ASK_ACTIVITY, EVENT_ASK_ENGINE};
 
 /// Explicit override for unusual installs; otherwise PATH and the usual install folders are used.
 pub const OPENCODE_ENV_OVERRIDE: &str = "WIRI_OPENCODE_PATH";
-/// Agent used for Wiri questions. The read-only plan agent supports reading files, shell and web
-/// tools but cannot edit the user's workspace, which keeps desktop questions safer.
-pub const OPENCODE_AGENT: &str = "plan";
+/// Agent configured by Wiri in its own OpenCode workspace. It can use tools and web search but
+/// denies file-editing permissions.
+pub const OPENCODE_AGENT: &str = "wiri";
+const OPENCODE_WORKSPACE_DIR: &str = "opencode-workspace";
 const OPENCODE_TIMEOUT: Duration = Duration::from_secs(300);
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_STDERR_BYTES: u64 = 64 * 1024;
 const MAX_DETAIL_CHARS: usize = 240;
+const MAX_ACTIVITY_DETAIL_CHARS: usize = 180;
+
+/// Project config for OpenCode v2. Wiri runs the CLI with its private workspace as the working
+/// directory so this config is picked up without touching the user's own OpenCode files. Setting
+/// `websearch.provider` to `random` skips OpenCode's interactive provider picker (which cannot be
+/// answered by `opencode run` and otherwise makes web search fail with "Web search cancelled").
+const WORKSPACE_CONFIG_V2: &str = r#"{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": {
+    "provider": "random"
+  },
+  "agents": {
+    "wiri": {
+      "description": "Wiri research agent: tools and web search without file edits.",
+      "mode": "primary",
+      "system": "You are Wiri's research agent. Use the available tools and web search to answer accurately. You may read information and run tools, but never create, edit, delete, move, or rename files or folders, and never run shell commands that change files or system state. Return only the final answer for the user in Markdown.",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "question", "resource": "*", "effect": "deny" },
+        { "action": "opencode_api", "resource": "*", "effect": "deny" }
+      ]
+    }
+  }
+}
+"#;
+
+/// Project config for OpenCode v1 (still used by some older installs).
+const WORKSPACE_CONFIG_V1: &str = r#"{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": {
+    "provider": "random"
+  },
+  "agent": {
+    "wiri": {
+      "description": "Wiri research agent: tools and web search without file edits.",
+      "mode": "primary",
+      "prompt": "You are Wiri's research agent. Use the available tools and web search to answer accurately. You may read information and run tools, but never create, edit, delete, move, or rename files or folders, and never run shell commands that change files or system state. Return only the final answer for the user in Markdown.",
+      "permission": {
+        "edit": "deny",
+        "question": "deny",
+        "opencode_api": "deny"
+      }
+    }
+  }
+}
+"#;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenCodeBinary {
@@ -280,8 +332,101 @@ fn command_for(binary: &OpenCodeBinary, settings: &Settings) -> Command {
     configure_command(command)
 }
 
-/// Runs OpenCode for one Wiri question. Uses the read-only `plan` agent so it can call tools
-/// and search the web without modifying files.
+/// Returns the OpenCode major version for a binary, cached per path. Used to choose between the
+/// v2 and v1 project config formats for Wiri's agent workspace.
+async fn binary_major_version(binary: &OpenCodeBinary) -> Option<u32> {
+    static VERSION_CACHE: OnceLock<Mutex<HashMap<PathBuf, Option<u32>>>> = OnceLock::new();
+    let cache = VERSION_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(cached) = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&binary.path)
+        .copied()
+    {
+        return cached;
+    }
+
+    let mut command = version_command(binary);
+    let output = tokio::time::timeout(VERSION_TIMEOUT, command.output())
+        .await
+        .ok()
+        .and_then(Result::ok);
+    let major = output.and_then(|output| {
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let text = if stdout.trim().is_empty() {
+            stderr
+        } else {
+            stdout
+        };
+        parse_major_version(&text)
+    });
+    cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(binary.path.clone(), major);
+    major
+}
+
+fn parse_major_version(text: &str) -> Option<u32> {
+    text.split(|c: char| !c.is_ascii_digit())
+        .find(|part| !part.is_empty())
+        .and_then(|part| part.parse().ok())
+}
+
+fn version_command(binary: &OpenCodeBinary) -> Command {
+    #[cfg(windows)]
+    if needs_cmd_shim(&binary.path) {
+        let mut command = Command::new("cmd.exe");
+        command.args(["/D", "/V:OFF", "/S", "/C"]);
+        let line = format!("\"{}\" --version", binary.path.display());
+        command.raw_arg(format!("\"{line}\""));
+        return configure_command(command);
+    }
+    let mut command = Command::new(&binary.path);
+    command.arg("--version");
+    configure_command(command)
+}
+
+fn workspace_config(major: Option<u32>) -> &'static str {
+    if major == Some(1) {
+        WORKSPACE_CONFIG_V1
+    } else {
+        WORKSPACE_CONFIG_V2
+    }
+}
+
+fn ensure_workspace(app: &AppHandle, major: Option<u32>) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|err| format!("Couldn't locate Wiri's app data folder: {err}"))?
+        .join(OPENCODE_WORKSPACE_DIR);
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("Couldn't create OpenCode's Wiri workspace: {err}"))?;
+
+    let config = workspace_config(major);
+    let config_path = dir.join("opencode.json");
+    let up_to_date = fs::read_to_string(&config_path)
+        .map(|existing| existing == config)
+        .unwrap_or(false);
+    if !up_to_date {
+        let tmp = dir.join("opencode.json.tmp");
+        fs::write(&tmp, config)
+            .map_err(|err| format!("Couldn't write OpenCode's Wiri workspace config: {err}"))?;
+        if let Err(first) = fs::rename(&tmp, &config_path) {
+            let _ = fs::remove_file(&config_path);
+            fs::rename(&tmp, &config_path).map_err(|_| {
+                let _ = fs::remove_file(&tmp);
+                format!("Couldn't save OpenCode's Wiri workspace config: {first}")
+            })?;
+        }
+    }
+    Ok(dir)
+}
+
+/// Runs OpenCode for one Wiri question in its own workspace, using Wiri's custom `wiri` agent
+/// (tools and web search allowed, file edits denied).
 pub async fn run(
     app: &AppHandle,
     request_id: &str,
@@ -291,32 +436,54 @@ pub async fn run(
     binary: &OpenCodeBinary,
     token: &CancellationToken,
 ) -> Result<RunOutcome, RunError> {
+    let version = binary_major_version(binary).await;
+    let workspace = ensure_workspace(app, version).map_err(|err| {
+        RunError::Ask(AskError::new(
+            "opencode",
+            format!("Couldn't prepare OpenCode's Wiri workspace: {err}"),
+            true,
+        ))
+    })?;
     let prompt_text = build_prompt(settings, prompt, context);
     let mut command = command_for(binary, settings);
-    if let Ok(home) = app.path().home_dir() {
-        if home.is_dir() {
-            command.current_dir(home);
-        }
-    }
-    run_process(command, prompt_text, request_id, token, |status| {
-        let _ = app.emit(EVENT_ASK_STATUS, status);
-    })
+    command.current_dir(&workspace);
+    run_process(
+        command,
+        prompt_text,
+        request_id,
+        token,
+        |activity| {
+            let _ = app.emit(EVENT_ASK_ACTIVITY, activity);
+        },
+        || {
+            let _ = app.emit(
+                EVENT_ASK_ENGINE,
+                AskEngine {
+                    request_id: request_id.to_string(),
+                    engine: "opencode".to_string(),
+                },
+            );
+        },
+    )
     .await
 }
 
-async fn run_process<F>(
+async fn run_process<F, S>(
     mut command: Command,
     prompt: String,
     request_id: &str,
     token: &CancellationToken,
-    mut on_status: F,
+    mut on_activity: F,
+    on_started: S,
 ) -> Result<RunOutcome, RunError>
 where
-    F: FnMut(AskStatus),
+    F: FnMut(AskActivity),
+    S: FnOnce(),
 {
     let mut child = command
         .spawn()
         .map_err(|err| RunError::Unavailable(err.to_string()))?;
+    on_started();
 
     let stdin = child.stdin.take();
     let stdin_task = tokio::spawn(async move {
@@ -359,7 +526,6 @@ where
     });
 
     let mut parser = EventParser::new();
-    let mut last_status: Option<String> = None;
     let mut cancelled = false;
     let mut timed_out = false;
     let deadline = tokio::time::sleep(OPENCODE_TIMEOUT);
@@ -378,14 +544,17 @@ where
             line = line_rx.recv() => {
                 match line {
                     Some(line) => {
-                        if let Some(status) = parser.process_line(&line) {
-                            if last_status.as_deref() != Some(status.as_str()) {
-                                last_status = Some(status.clone());
-                                on_status(AskStatus {
-                                    request_id: request_id.to_string(),
-                                    status,
-                                });
-                            }
+                        if let Some(activity) = parser.process_line(&line) {
+                            on_activity(AskActivity {
+                                request_id: request_id.to_string(),
+                                id: activity.id,
+                                tool: activity.tool,
+                                label: activity.label,
+                                detail: activity.detail,
+                                status: activity.status,
+                                duration_ms: activity.duration_ms,
+                                error: activity.error,
+                            });
                         }
                     }
                     None => break,
@@ -459,19 +628,42 @@ fn finish_run(
     status: Option<std::process::ExitStatus>,
     stderr_text: String,
 ) -> Result<RunOutcome, RunError> {
-    if let Some(error) = &parser.error {
-        return Err(RunError::Ask(map_failure(error)));
-    }
-    let text = parser.final_text();
     let exit_ok = status.is_some_and(|status| status.success());
-    if text.trim().is_empty() || !exit_ok {
+    let exit_code = status.and_then(|status| status.code());
+    finalize_run(parser, exit_ok, exit_code, &stderr_text)
+}
+
+fn finalize_run(
+    parser: EventParser,
+    exit_ok: bool,
+    exit_code: Option<i32>,
+    stderr_text: &str,
+) -> Result<RunOutcome, RunError> {
+    let text = parser.final_text();
+    let has_answer = !text.trim().is_empty();
+    let answered = has_answer && parser.finished_stop;
+
+    // OpenCode runs can print a finished answer and then still emit an error event (for example
+    // when an optional tool asked for input that a headless run cannot provide). Keep the answer
+    // when the model completed with a stop step instead of discarding it.
+    if let Some(error) = &parser.error {
+        if !answered {
+            return Err(RunError::Ask(map_failure(error)));
+        }
+    }
+
+    if !has_answer {
         let detail = if !stderr_text.trim().is_empty() {
-            tail_detail(&stderr_text)
-        } else {
-            match status.and_then(|status| status.code()) {
-                Some(code) if !exit_ok => format!("opencode exited with status {code}"),
-                _ => String::new(),
+            tail_detail(stderr_text)
+        } else if let Some(error) = &parser.error {
+            error.clone()
+        } else if !exit_ok {
+            match exit_code {
+                Some(code) => format!("opencode exited with status {code}"),
+                None => "opencode exited unexpectedly".to_string(),
             }
+        } else {
+            String::new()
         };
         let error = if detail.is_empty() && exit_ok {
             AskError::new(
@@ -484,6 +676,19 @@ fn finish_run(
         };
         return Err(RunError::Ask(error));
     }
+
+    if !exit_ok && !answered {
+        let detail = if !stderr_text.trim().is_empty() {
+            tail_detail(stderr_text)
+        } else {
+            match exit_code {
+                Some(code) => format!("opencode exited with status {code}"),
+                None => "opencode exited unexpectedly".to_string(),
+            }
+        };
+        return Err(RunError::Ask(map_failure(&detail)));
+    }
+
     Ok(RunOutcome {
         text,
         usage: parser.usage,
@@ -498,6 +703,19 @@ struct EventParser {
     plain: String,
     usage: TokenUsage,
     error: Option<String>,
+    finished_stop: bool,
+    tool_count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ToolActivity {
+    id: String,
+    tool: String,
+    label: String,
+    detail: String,
+    status: String,
+    duration_ms: Option<u64>,
+    error: Option<String>,
 }
 
 impl EventParser {
@@ -508,11 +726,13 @@ impl EventParser {
             plain: String::new(),
             usage: TokenUsage::default(),
             error: None,
+            finished_stop: false,
+            tool_count: 0,
         }
     }
 
-    /// Parses one JSONL event line and returns a progress label when a tool starts/finishes.
-    fn process_line(&mut self, line: &str) -> Option<String> {
+    /// Parses one JSONL event line and returns an activity entry when a tool event arrives.
+    fn process_line(&mut self, line: &str) -> Option<ToolActivity> {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             return None;
@@ -557,7 +777,38 @@ impl EventParser {
             "tool_use" => {
                 let part = part?;
                 let tool = part.get("tool").and_then(Value::as_str).unwrap_or("");
-                Some(tool_status(tool))
+                let state = part.get("state");
+                let status = match state
+                    .and_then(|state| state.get("status"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("completed")
+                {
+                    "error" => "error",
+                    "pending" | "running" => "running",
+                    _ => "completed",
+                };
+                let null = Value::Null;
+                let input = state.and_then(|state| state.get("input")).unwrap_or(&null);
+                let error = state.and_then(tool_error);
+                let id = part
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .or_else(|| part.get("callID").and_then(Value::as_str))
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        self.tool_count += 1;
+                        format!("tool-{}", self.tool_count)
+                    });
+                let duration_ms = state.and_then(tool_duration_ms);
+                Some(ToolActivity {
+                    id,
+                    tool: tool.to_string(),
+                    label: tool_label(tool).to_string(),
+                    detail: tool_detail(tool, input),
+                    status: status.to_string(),
+                    duration_ms,
+                    error,
+                })
             }
             "step_finish" => {
                 if let Some(tokens) = part
@@ -565,6 +816,13 @@ impl EventParser {
                     .or_else(|| value.get("tokens"))
                 {
                     self.add_usage(tokens);
+                }
+                let reason = part
+                    .and_then(|part| part.get("reason"))
+                    .and_then(Value::as_str)
+                    .or_else(|| value.get("reason").and_then(Value::as_str));
+                if matches!(reason, Some("stop") | Some("length")) {
+                    self.finished_stop = true;
                 }
                 None
             }
@@ -600,20 +858,113 @@ impl EventParser {
     }
 }
 
-fn tool_status(tool: &str) -> String {
+fn tool_label(tool: &str) -> &'static str {
     match tool {
-        "websearch" | "web_search" => "Searching the web…",
-        "webfetch" | "web_fetch" => "Reading a web page…",
-        "shell" | "bash" => "Running a command…",
-        "read" => "Reading a file…",
-        "grep" | "glob" | "list" => "Searching files…",
-        "edit" | "write" => "Updating a file…",
-        "execute" | "code" => "Running code…",
-        "task" | "subagent" => "Running a helper agent…",
-        "todowrite" | "todo" => "Planning…",
-        _ => "Using a tool…",
+        "websearch" | "web_search" => "Searching the web",
+        "execute" | "code" => "Running code",
+        "shell" | "bash" => "Running a command",
+        "read" => "Reading a file",
+        "webfetch" | "web_fetch" => "Reading a web page",
+        "grep" | "glob" | "list" => "Searching files",
+        "edit" | "write" | "patch" => "Editing files",
+        "task" | "subagent" => "Running a helper agent",
+        "todowrite" | "todo" => "Planning",
+        _ => "Using a tool",
     }
-    .to_string()
+}
+
+fn input_str<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| {
+        input
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    })
+}
+
+fn code_preview(code: &str) -> String {
+    let lines: Vec<&str> = code
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let Some(first) = lines.first() else {
+        return String::new();
+    };
+    if lines.len() > 1 {
+        format!("{first} …")
+    } else {
+        (*first).to_string()
+    }
+}
+
+fn tool_detail(tool: &str, input: &Value) -> String {
+    let raw = match tool {
+        "websearch" | "web_search" => input_str(input, &["query"]).unwrap_or("").to_string(),
+        "execute" | "code" => input_str(input, &["code"])
+            .map(code_preview)
+            .unwrap_or_default(),
+        "shell" | "bash" => input_str(input, &["command"]).unwrap_or("").to_string(),
+        "read" | "write" | "edit" => input_str(input, &["filePath", "path"])
+            .unwrap_or("")
+            .to_string(),
+        "webfetch" | "web_fetch" => input_str(input, &["url"]).unwrap_or("").to_string(),
+        "grep" => {
+            let pattern = input_str(input, &["pattern"]).unwrap_or("");
+            match input_str(input, &["path"]) {
+                Some(path) if !pattern.is_empty() => format!("{pattern} in {path}"),
+                _ => pattern.to_string(),
+            }
+        }
+        "glob" => {
+            let pattern = input_str(input, &["pattern"]).unwrap_or("");
+            match input_str(input, &["path"]) {
+                Some(path) if !pattern.is_empty() => format!("{pattern} in {path}"),
+                _ => pattern.to_string(),
+            }
+        }
+        "list" => input_str(input, &["path", "directory"])
+            .unwrap_or("")
+            .to_string(),
+        "task" | "subagent" => input_str(input, &["description", "prompt"])
+            .unwrap_or("")
+            .to_string(),
+        "patch" => input_str(input, &["patchText"]).unwrap_or("").to_string(),
+        _ => input_str(
+            input,
+            &["description", "query", "command", "code", "url", "path"],
+        )
+        .unwrap_or("")
+        .to_string(),
+    };
+    truncate_detail(&raw, MAX_ACTIVITY_DETAIL_CHARS)
+}
+
+fn tool_duration_ms(state: &Value) -> Option<u64> {
+    let start = state.pointer("/time/start").and_then(Value::as_u64)?;
+    let end = state.pointer("/time/end").and_then(Value::as_u64)?;
+    Some(end.saturating_sub(start))
+}
+
+fn tool_error(state: &Value) -> Option<String> {
+    let detail = extract_error_detail(state)?;
+    let detail = truncate_detail(&detail, MAX_ACTIVITY_DETAIL_CHARS);
+    if detail.is_empty() {
+        None
+    } else {
+        Some(detail)
+    }
+}
+
+fn truncate_detail(raw: &str, max_chars: usize) -> String {
+    let stripped = strip_ansi(raw);
+    let normalized = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = normalized.chars().take(max_chars).collect();
+    if normalized.chars().count() > max_chars {
+        out.push('…');
+    }
+    out.trim().to_string()
 }
 
 pub fn extract_error_detail(value: &Value) -> Option<String> {
@@ -670,13 +1021,7 @@ pub fn strip_ansi(input: &str) -> String {
 }
 
 fn clean_detail(raw: &str) -> String {
-    let stripped = strip_ansi(raw);
-    let normalized = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out: String = normalized.chars().take(MAX_DETAIL_CHARS).collect();
-    if normalized.chars().count() > MAX_DETAIL_CHARS {
-        out.push('…');
-    }
-    out.trim().to_string()
+    truncate_detail(raw, MAX_DETAIL_CHARS)
 }
 
 fn tail_detail(stderr_text: &str) -> String {
@@ -806,11 +1151,11 @@ mod tests {
     }
 
     #[test]
-    fn args_include_plan_agent_and_optional_model() {
+    fn args_include_wiri_agent_and_optional_model() {
         let mut settings = Settings::default();
         assert_eq!(
             build_args(&settings),
-            vec!["run", "--format", "json", "--agent", "plan"]
+            vec!["run", "--format", "json", "--agent", "wiri"]
         );
         settings.opencode_model = "  openrouter/anthropic/claude-sonnet-4  ".into();
         assert_eq!(
@@ -820,7 +1165,7 @@ mod tests {
                 "--format",
                 "json",
                 "--agent",
-                "plan",
+                "wiri",
                 "--model",
                 "openrouter/anthropic/claude-sonnet-4"
             ]
@@ -828,25 +1173,93 @@ mod tests {
     }
 
     #[test]
-    fn parses_json_events_text_tools_and_usage() {
+    fn workspace_configs_define_no_edit_wiri_agent_and_auto_websearch() {
+        let v2: Value = serde_json::from_str(workspace_config(Some(2))).unwrap();
+        assert_eq!(v2["websearch"]["provider"], "random");
+        let agent = &v2["agents"]["wiri"];
+        assert_eq!(agent["mode"], "primary");
+        let permissions = agent["permissions"].as_array().unwrap();
+        assert!(permissions
+            .iter()
+            .any(|rule| rule["action"] == "edit" && rule["effect"] == "deny"));
+        assert!(agent["system"]
+            .as_str()
+            .unwrap()
+            .contains("never create, edit"));
+
+        let v1: Value = serde_json::from_str(workspace_config(Some(1))).unwrap();
+        assert_eq!(v1["websearch"]["provider"], "random");
+        assert_eq!(v1["agent"]["wiri"]["permission"]["edit"], "deny");
+        assert_eq!(v1["agent"]["wiri"]["mode"], "primary");
+
+        assert_eq!(parse_major_version("2.7.0\n"), Some(2));
+        assert_eq!(parse_major_version("1.19.4"), Some(1));
+        assert_eq!(parse_major_version("opencode v3.0.1"), Some(3));
+        assert_eq!(parse_major_version("unknown"), None);
+    }
+
+    #[test]
+    fn parses_json_events_text_tools_activity_and_usage() {
         let mut parser = EventParser::new();
         let events = [
             r#"{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start","messageID":"m1"}}"#,
-            r#"{"type":"tool_use","part":{"type":"tool","tool":"websearch","messageID":"m1"}}"#,
+            r#"{"type":"tool_use","part":{"type":"tool","id":"call_1","tool":"websearch","state":{"status":"completed","input":{"query":"coffee grinds"},"time":{"start":1000,"end":2200}}}}"#,
             r#"{"type":"text","part":{"type":"text","messageID":"m2","text":"Working note"}}"#,
-            r#"{"type":"tool_use","part":{"type":"tool","tool":"shell","messageID":"m2"}}"#,
+            r#"{"type":"tool_use","part":{"type":"tool","callID":"call_2","tool":"execute","state":{"status":"error","input":{"code":"const r = await fetch('https://example.com');\nreturn r.status;"},"error":{"type":"unknown","message":"Web search cancelled"},"time":{"start":2200,"end":2450}}}}"#,
             r#"{"type":"text","part":{"type":"text","messageID":"m3","text":"Final answer"}}"#,
-            r#"{"type":"step_finish","part":{"type":"step-finish","tokens":{"input":10,"output":2,"reasoning":3,"cache":{"read":4,"write":1}}}}"#,
-            r#"{"type":"step_finish","part":{"type":"step-finish","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}"#,
+            r#"{"type":"step_finish","part":{"type":"step-finish","reason":"tool-calls","tokens":{"input":10,"output":2,"reasoning":3,"cache":{"read":4,"write":1}}}}"#,
+            r#"{"type":"step_finish","part":{"type":"step-finish","reason":"stop","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}"#,
         ];
-        let statuses: Vec<String> = events
+        let activities: Vec<ToolActivity> = events
             .iter()
             .filter_map(|line| parser.process_line(line))
             .collect();
-        assert_eq!(statuses, vec!["Searching the web…", "Running a command…"]);
+        assert_eq!(activities.len(), 2);
+        assert_eq!(activities[0].id, "call_1");
+        assert_eq!(activities[0].label, "Searching the web");
+        assert_eq!(activities[0].detail, "coffee grinds");
+        assert_eq!(activities[0].status, "completed");
+        assert_eq!(activities[0].duration_ms, Some(1200));
+        assert_eq!(activities[0].error, None);
+        assert_eq!(activities[1].id, "call_2");
+        assert_eq!(activities[1].label, "Running code");
+        assert_eq!(
+            activities[1].detail,
+            "const r = await fetch('https://example.com'); …"
+        );
+        assert_eq!(activities[1].status, "error");
+        assert_eq!(activities[1].duration_ms, Some(250));
+        assert_eq!(activities[1].error.as_deref(), Some("Web search cancelled"));
+        assert!(parser.finished_stop);
         assert_eq!(parser.final_text(), "Final answer");
         assert_eq!(parser.usage.input_tokens, 20);
         assert_eq!(parser.usage.output_tokens, 6);
+    }
+
+    #[test]
+    fn final_answer_is_kept_when_a_trailing_error_follows_stop() {
+        let mut parser = EventParser::new();
+        parser.process_line(
+            r#"{"type":"text","part":{"type":"text","messageID":"m1","text":"The finished answer"}}"#,
+        );
+        parser.process_line(
+            r#"{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}"#,
+        );
+        parser.process_line(
+            r#"{"type":"error","error":{"type":"unknown","message":"Cancelled a request for input this run cannot answer: Web Search"}}"#,
+        );
+        let outcome = finalize_run(parser, false, Some(1), "").expect("answer is kept");
+        assert_eq!(outcome.text, "The finished answer");
+
+        let mut failed = EventParser::new();
+        failed.process_line(
+            r#"{"type":"error","error":{"type":"unknown","message":"Model unavailable: x/y"}}"#,
+        );
+        let error = finalize_run(failed, false, Some(1), "").unwrap_err();
+        match error {
+            RunError::Ask(error) => assert!(error.message.contains("couldn't use its model")),
+            RunError::Unavailable(message) => panic!("unexpected unavailable: {message}"),
+        }
     }
 
     #[test]
@@ -899,9 +1312,9 @@ mod tests {
         fs::write(
             &events,
             [
-                r#"{"type":"tool_use","part":{"type":"tool","tool":"websearch"}}"#,
+                r#"{"type":"tool_use","part":{"type":"tool","id":"call_fake","tool":"websearch","state":{"status":"completed","input":{"query":"coffee"},"time":{"start":1000,"end":2200}}}}"#,
                 r#"{"type":"text","part":{"type":"text","messageID":"m1","text":"Fake OpenCode answer"}}"#,
-                r#"{"type":"step_finish","part":{"type":"step-finish","tokens":{"input":7,"output":2,"reasoning":1,"cache":{"read":3,"write":0}}}}"#,
+                r#"{"type":"step_finish","part":{"type":"step-finish","reason":"stop","tokens":{"input":7,"output":2,"reasoning":1,"cache":{"read":3,"write":0}}}}"#,
             ]
             .join("\n"),
         )
@@ -934,16 +1347,27 @@ mod tests {
         let dir = temp_dir("run");
         let command = fake_command(&dir);
         let token = CancellationToken::new();
-        let mut statuses = Vec::new();
-        let outcome = run_process(command, "Question".into(), "req-fake", &token, |status| {
-            statuses.push(status.status)
-        })
+        let mut activities = Vec::new();
+        let mut started = false;
+        let outcome = run_process(
+            command,
+            "Question".into(),
+            "req-fake",
+            &token,
+            |activity| activities.push(activity),
+            || started = true,
+        )
         .await
         .expect("fake run succeeds");
         assert_eq!(outcome.text, "Fake OpenCode answer");
         assert_eq!(outcome.usage, TokenUsage::new(10, 3));
         assert!(!outcome.cancelled);
-        assert_eq!(statuses, vec!["Searching the web…"]);
+        assert!(started);
+        assert_eq!(activities.len(), 1);
+        assert_eq!(activities[0].request_id, "req-fake");
+        assert_eq!(activities[0].label, "Searching the web");
+        assert_eq!(activities[0].detail, "coffee");
+        assert_eq!(activities[0].duration_ms, Some(1200));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -953,10 +1377,30 @@ mod tests {
         let command = fake_command(&dir);
         let token = CancellationToken::new();
         token.cancel();
-        let outcome = run_process(command, "Question".into(), "req-cancel", &token, |_| {})
-            .await
-            .expect("cancelled run resolves");
+        let outcome = run_process(
+            command,
+            "Question".into(),
+            "req-cancel",
+            &token,
+            |_| {},
+            || {},
+        )
+        .await
+        .expect("cancelled run resolves");
         assert!(outcome.cancelled);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn version_command_reads_version_from_a_shim_with_spaces() {
+        let dir = temp_dir("version shim");
+        let script = dir.join("opencode.cmd");
+        fs::write(&script, "@echo off\r\necho 2.7.0\r\n").unwrap();
+        let binary = OpenCodeBinary { path: script };
+        let output = version_command(&binary).output().await.unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(parse_major_version(&stdout), Some(2));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -974,9 +1418,16 @@ mod tests {
         let binary = OpenCodeBinary { path: script };
         let command = command_for(&binary, &Settings::default());
         let token = CancellationToken::new();
-        let outcome = run_process(command, "Question".into(), "req-shim", &token, |_| {})
-            .await
-            .expect("cmd shim runs");
+        let outcome = run_process(
+            command,
+            "Question".into(),
+            "req-shim",
+            &token,
+            |_| {},
+            || {},
+        )
+        .await
+        .expect("cmd shim runs");
         assert_eq!(outcome.text, "Shim answer");
         let _ = fs::remove_dir_all(&dir);
     }

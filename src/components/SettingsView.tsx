@@ -815,7 +815,7 @@ export function SettingsView() {
                           <p className="field-hint">
                             {form.useOpencode
                               ? info.opencode.available
-                                ? "Uses the installed OpenCode CLI with its read-only plan agent for tool calling and web search."
+                                ? "Uses the installed OpenCode CLI with Wiri's no-edit agent for tool calling and web search."
                                 : "No OpenCode CLI found, so answers fall back to the provider API below. Install OpenCode CLI to enable agent tools."
                               : "Answers use the provider API below. Turn this on to use OpenCode when it is installed."}
                           </p>
@@ -844,9 +844,8 @@ export function SettingsView() {
                             <p className="field-hint">
                               Provider/model passed as{" "}
                               <code className="inline-code">--model</code> (for example{" "}
-                              <code className="inline-code">
-                                openrouter/anthropic/claude-sonnet-4
-                              </code>). Leave blank to use OpenCode&apos;s configured default; see{" "}
+                              <code className="inline-code">openrouter/anthropic/claude-sonnet-4</code>).{" "}
+                              Leave blank to use OpenCode&apos;s configured default; see{" "}
                               <code className="inline-code">opencode models</code>.
                             </p>
                           </div>

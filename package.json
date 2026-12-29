@@ -1,7 +1,7 @@
 {
   "name": "wiri",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Wiri — a fast, private, keyboard-first desktop AI assistant.",
   "license": "MIT",
   "type": "module",

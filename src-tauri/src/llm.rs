@@ -34,12 +34,26 @@ pub struct AskChunk {
     pub delta: String,
 }
 
-/// Progress label emitted while an agent engine (OpenCode) runs tools between steps.
+/// Engine that started answering a request (currently only `opencode`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct AskStatus {
+pub struct AskEngine {
     pub request_id: String,
+    pub engine: String,
+}
+
+/// One completed (or failed) tool call emitted while OpenCode is working on a request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AskActivity {
+    pub request_id: String,
+    pub id: String,
+    pub tool: String,
+    pub label: String,
+    pub detail: String,
     pub status: String,
+    pub duration_ms: Option<u64>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
