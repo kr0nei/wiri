@@ -46,6 +46,7 @@ import {
   MAX_SYSTEM_PROMPT_CHARS,
   PROVIDERS,
   providerMeta,
+  usageProviderName,
   type AutostartChanged,
   type Effort,
   type HistoryEntry,
@@ -787,10 +788,94 @@ export function SettingsView() {
                   <section id="provider" className="settings-section" aria-labelledby="provider-heading">
                     <div className="section-heading">
                       <h2 id="provider-heading">AI provider</h2>
-                      <p>Choose which model answers your questions.</p>
+                      <p>Use OpenCode when available, or connect a provider API directly.</p>
                     </div>
 
                     <div className="well">
+                      <div className="well-row well-row--top">
+                        <div className="well-row__text">
+                          <div className="field__label-row">
+                            <span className="field-label" id="opencode-label">
+                              Use OpenCode CLI
+                            </span>
+                            <div className="field__label-side">
+                              {info.opencode.available ? (
+                                <span
+                                  className="status-chip"
+                                  title={info.opencode.path ?? undefined}
+                                >
+                                  <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden="true" />
+                                  Detected
+                                </span>
+                              ) : (
+                                <span className="optional-chip">Not found</span>
+                              )}
+                            </div>
+                          </div>
+                          <p className="field-hint">
+                            {form.useOpencode
+                              ? info.opencode.available
+                                ? "Uses the installed OpenCode CLI with its read-only plan agent for tool calling and web search."
+                                : "No OpenCode CLI found, so answers fall back to the provider API below. Install OpenCode CLI to enable agent tools."
+                              : "Answers use the provider API below. Turn this on to use OpenCode when it is installed."}
+                          </p>
+                        </div>
+                        <div className="well-row__control well-row__control--end">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={form.useOpencode}
+                            aria-labelledby="opencode-label"
+                            className={`switch${form.useOpencode ? " is-on" : ""}`}
+                            onClick={() => updateForm("useOpencode", !form.useOpencode)}
+                          >
+                            <span className="switch__thumb" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {form.useOpencode && (
+                        <div className="well-row">
+                          <div className="well-row__text">
+                            <label className="field-label" htmlFor="opencode-model-input">
+                              OpenCode model
+                              <span className="optional-chip">Optional</span>
+                            </label>
+                            <p className="field-hint">
+                              Provider/model passed as{" "}
+                              <code className="inline-code">--model</code> (for example{" "}
+                              <code className="inline-code">
+                                openrouter/anthropic/claude-sonnet-4
+                              </code>). Leave blank to use OpenCode&apos;s configured default; see{" "}
+                              <code className="inline-code">opencode models</code>.
+                            </p>
+                          </div>
+                          <div className="well-row__control">
+                            <div className="input-shell">
+                              <Sparkles
+                                size={15}
+                                strokeWidth={1.8}
+                                aria-hidden="true"
+                                className="input-shell__icon"
+                              />
+                              <input
+                                id="opencode-model-input"
+                                type="text"
+                                value={form.opencodeModel}
+                                onChange={(event) =>
+                                  updateForm("opencodeModel", event.target.value)
+                                }
+                                placeholder="OpenCode default model"
+                                spellCheck={false}
+                                autoComplete="off"
+                                autoCapitalize="off"
+                                maxLength={200}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="well-block">
                         <span className="field-label" id="provider-label">
                           Provider
@@ -1255,7 +1340,7 @@ export function SettingsView() {
                           <p className="field-hint">
                             {form.backgroundAnswers
                               ? "Closes the input as soon as you press Enter and sends a Windows notification when the answer is ready. Click the notification to reopen the answer card."
-                              : "Waits in the palette and streams the answer inline. The answer card ignores outside clicks; close it with the X button or Esc."}
+                              : "Waits in the palette while generating and shows the answer inline. Clicking away keeps the window open; close it with the X button or Esc."}
                           </p>
                         </div>
                         <div className="well-row__control well-row__control--end">
@@ -1701,7 +1786,7 @@ export function SettingsView() {
                                           className={`usage-dot usage-dot--${row.provider}`}
                                           aria-hidden="true"
                                         />
-                                        {providerMeta(row.provider).name}
+                                        {usageProviderName(row.provider)}
                                       </th>
                                       <td>{formatTokenCount(row.requests)}</td>
                                       <td>{formatTokenCount(row.inputTokens)}</td>

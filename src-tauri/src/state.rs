@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::history::{HistoryEntry, HistoryStore};
 use crate::settings::{Provider, Settings};
-use crate::usage::{TokenUsage, UsageStore, UsageSummary};
+use crate::usage::{TokenUsage, UsageProvider, UsageStore, UsageSummary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -136,7 +136,11 @@ impl AppState {
     }
 
     pub fn record_usage(&self, provider: Provider, usage: TokenUsage) -> Result<(), String> {
-        lock(&self.usage).record(provider, usage)
+        lock(&self.usage).record(UsageProvider::from_api(provider), usage)
+    }
+
+    pub fn record_opencode_usage(&self, usage: TokenUsage) -> Result<(), String> {
+        lock(&self.usage).record(UsageProvider::Opencode, usage)
     }
 
     pub fn reset_usage(&self) -> Result<UsageSummary, String> {

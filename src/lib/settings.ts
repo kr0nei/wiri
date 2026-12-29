@@ -14,6 +14,8 @@ export function settingsEqual(a: Settings, b: Settings): boolean {
     a.verbosity === b.verbosity &&
     a.effort === b.effort &&
     a.backgroundAnswers === b.backgroundAnswers &&
+    a.useOpencode === b.useOpencode &&
+    a.opencodeModel.trim() === b.opencodeModel.trim() &&
     Math.abs(a.temperature - b.temperature) < 1e-6 &&
     a.theme === b.theme &&
     a.hotkey === b.hotkey &&

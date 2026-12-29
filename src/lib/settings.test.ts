@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { keyPlaceholder, settingsEqual, withProvider } from "./settings";
-import { DEFAULT_SYSTEM_PROMPT, type Settings } from "./types";
+import { DEFAULT_SYSTEM_PROMPT, usageProviderName, type Settings } from "./types";
 
 const base: Settings = {
   provider: "openai",
@@ -11,6 +11,8 @@ const base: Settings = {
   verbosity: "balanced",
   effort: "auto",
   backgroundAnswers: false,
+  useOpencode: true,
+  opencodeModel: "",
   temperature: 0.4,
   theme: "light",
   hotkey: "Ctrl+Shift+Space",
@@ -25,6 +27,7 @@ describe("settingsEqual", () => {
         model: "  gpt-4.1-mini ",
         baseUrl: " http://localhost:11434/v1/// ",
         systemPrompt: ` ${DEFAULT_SYSTEM_PROMPT}  `,
+        opencodeModel: "  ",
       }),
     ).toBe(true);
   });
@@ -38,6 +41,8 @@ describe("settingsEqual", () => {
       { verbosity: "concise" },
       { effort: "high" },
       { backgroundAnswers: true },
+      { useOpencode: false },
+      { opencodeModel: "openai/gpt-4.1-mini" },
       { temperature: 0.5 },
       { theme: "dark" },
       { hotkey: "Ctrl+Shift+K" },
@@ -77,5 +82,13 @@ describe("keyPlaceholder", () => {
   it("changes wording when a key is already saved", () => {
     expect(keyPlaceholder(true)).toMatch(/saved/i);
     expect(keyPlaceholder(false)).toMatch(/paste/i);
+  });
+});
+
+describe("usageProviderName", () => {
+  it("labels OpenCode and API providers", () => {
+    expect(usageProviderName("opencode")).toBe("OpenCode");
+    expect(usageProviderName("openai")).toBe("OpenAI");
+    expect(usageProviderName("openai_compatible")).toBe("OpenAI-compatible");
   });
 });

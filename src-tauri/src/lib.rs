@@ -3,6 +3,7 @@ mod history;
 mod hotkey;
 mod llm;
 mod notifications;
+mod opencode;
 mod secrets;
 mod settings;
 mod state;
@@ -17,6 +18,7 @@ use crate::settings::Settings;
 use crate::state::AppState;
 
 pub const EVENT_ASK_CHUNK: &str = "ask-chunk";
+pub const EVENT_ASK_STATUS: &str = "ask-status";
 pub const EVENT_SHOW_ANSWER: &str = "show-answer";
 pub const EVENT_PALETTE_SUMMON: &str = "palette-summon";
 pub const EVENT_VIEW_CHANGED: &str = "view-changed";

@@ -4342,6 +4342,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-link 0.101.0",
@@ -5355,7 +5356,7 @@ dependencies = [
 
 [[package]]
 name = "wiri"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "futures-util",
  "keyring",

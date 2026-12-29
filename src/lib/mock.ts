@@ -8,6 +8,7 @@
 import { setMockBridge, type Bridge } from "./bridge";
 import {
   EVENT_ASK_CHUNK,
+  EVENT_ASK_STATUS,
   EVENT_AUTOSTART_CHANGED,
   EVENT_PALETTE_SUMMON,
   EVENT_SHOW_ANSWER,
@@ -19,6 +20,7 @@ import {
   type AskChunk,
   type AskError,
   type AskResult,
+  type AskStatus,
   type AutostartChanged,
   type HistoryEntry,
   type Provider,
@@ -26,6 +28,7 @@ import {
   type SettingsInfo,
   type ThemeChangedPayload,
   type TokenUsageSummary,
+  type UsageProvider,
   type ViewMode,
 } from "./types";
 
@@ -52,10 +55,17 @@ let settings: Settings = {
   verbosity: "balanced",
   effort: "auto",
   backgroundAnswers: false,
+  useOpencode: true,
+  opencodeModel: "",
   temperature: 0.4,
   theme: "light",
   hotkey: "Ctrl+Shift+Space",
   launchAtLogin: false,
+};
+
+const opencodeInfo = {
+  available: true,
+  path: "C:\\Users\\you\\.opencode\\bin\\opencode.exe",
 };
 
 const keys: Record<Provider, boolean> = {
@@ -73,11 +83,12 @@ interface MockUsage {
   outputTokens: number;
 }
 
-function emptyUsage(): Record<Provider, MockUsage> {
+function emptyUsage(): Record<UsageProvider, MockUsage> {
   return {
     openai: { requests: 0, inputTokens: 0, outputTokens: 0 },
     anthropic: { requests: 0, inputTokens: 0, outputTokens: 0 },
     openai_compatible: { requests: 0, inputTokens: 0, outputTokens: 0 },
+    opencode: { requests: 0, inputTokens: 0, outputTokens: 0 },
   };
 }
 
@@ -85,7 +96,7 @@ let usageCounters = emptyUsage();
 let usageLastUpdatedAt: number | null = null;
 
 function usageSummary(): TokenUsageSummary {
-  const providers = (Object.keys(usageCounters) as Provider[])
+  const providers = (Object.keys(usageCounters) as UsageProvider[])
     .map((provider) => {
       const row = usageCounters[provider];
       return {
@@ -109,7 +120,7 @@ function usageSummary(): TokenUsageSummary {
   };
 }
 
-function recordMockUsage(provider: Provider, prompt: string, answer: string): void {
+function recordMockUsage(provider: UsageProvider, prompt: string, answer: string): void {
   const row = usageCounters[provider];
   row.requests += 1;
   row.inputTokens += Math.max(1, Math.ceil(prompt.length / 4)) + 12;
@@ -121,9 +132,10 @@ function info(): SettingsInfo {
   return {
     settings: { ...settings },
     keysConfigured: { ...keys },
+    opencode: { ...opencodeInfo },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.5.0",
+    version: "0.6.0",
   };
 }
 
@@ -199,12 +211,22 @@ async function mockAsk(
 ): Promise<AskResult> {
   if (activeAsk) activeAsk.cancelled = true;
   const state = { id: requestId, cancelled: false };
-  const provider = settings.provider;
+  const useOpencode = settings.useOpencode && opencodeInfo.available;
+  const provider: UsageProvider = useOpencode ? "opencode" : settings.provider;
+  (
+    window as unknown as { __wiriLastAskEngine?: string }
+  ).__wiriLastAskEngine = useOpencode ? "opencode" : "api";
   activeAsk = state;
 
   // Simulate a short "thinking" phase, checking for cancellation every 50ms.
   for (let waited = 0; waited < 850; waited += 50) {
     if (state.cancelled) return { requestId, text: "", cancelled: true };
+    if (useOpencode && waited === 300) {
+      emit(EVENT_ASK_STATUS, {
+        requestId,
+        status: "Searching the web…",
+      } satisfies AskStatus);
+    }
     await sleep(50);
   }
 
@@ -299,6 +321,12 @@ const mock: Bridge = {
         ) {
           throw "Base URL must start with https:// or http://.";
         }
+        if (
+          incoming.opencodeModel.trim() &&
+          !/^[A-Za-z0-9._/#~:@+-]+$/.test(incoming.opencodeModel.trim())
+        ) {
+          throw "OpenCode model contains invalid characters.";
+        }
         if (incoming.hotkey === "Ctrl+Alt+X") {
           throw "Couldn't register Ctrl+Alt+X. It may already be in use by Windows or another app. Your previous shortcut (Ctrl+Shift+Space) is still active.";
         }
@@ -309,6 +337,7 @@ const mock: Bridge = {
           model: incoming.model.trim(),
           baseUrl: incoming.baseUrl.trim().replace(/\/+$/, ""),
           systemPrompt: incoming.systemPrompt.trim(),
+          opencodeModel: incoming.opencodeModel.trim(),
         };
         if (themeChanged) {
           emit(EVENT_THEME_CHANGED, {

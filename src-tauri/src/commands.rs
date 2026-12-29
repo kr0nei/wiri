@@ -7,6 +7,7 @@ use crate::history::HistoryEntry;
 use crate::hotkey;
 use crate::llm::{self, AskError, AskResult};
 use crate::notifications;
+use crate::opencode::{self, OpenCodeInfo};
 use crate::secrets;
 use crate::settings::{Provider, Settings, Theme};
 use crate::state::{AppState, ViewMode};
@@ -30,6 +31,7 @@ pub struct KeysConfigured {
 pub struct SettingsInfo {
     pub settings: Settings,
     pub keys_configured: KeysConfigured,
+    pub opencode: OpenCodeInfo,
     pub keyring_available: bool,
     pub hotkey_error: Option<String>,
     pub version: String,
@@ -56,6 +58,7 @@ fn build_settings_info(state: &AppState) -> SettingsInfo {
             anthropic: secrets::has_key(Provider::Anthropic),
             openai_compatible: secrets::has_key(Provider::OpenaiCompatible),
         },
+        opencode: opencode::info(),
         keyring_available: secrets::is_available(),
         hotkey_error: state.hotkey_error(),
         version: env!("CARGO_PKG_VERSION").to_string(),

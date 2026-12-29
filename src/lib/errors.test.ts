@@ -47,6 +47,7 @@ describe("error presentation helpers", () => {
     expect(errorTitle("auth")).toBe("That API key didn't work");
     expect(errorTitle("timeout")).toBe("That took too long");
     expect(errorTitle("network")).toBe("Lost the connection");
+    expect(errorTitle("opencode")).toBe("OpenCode couldn't answer");
     expect(errorTitle("something-new")).toBe("Something went wrong");
   });
 
@@ -56,6 +57,8 @@ describe("error presentation helpers", () => {
     }
     expect(errorOffersSettings({ code: "provider", message: "x", retryable: false })).toBe(true);
     expect(errorOffersSettings({ code: "provider", message: "x", retryable: true })).toBe(false);
+    expect(errorOffersSettings({ code: "opencode", message: "x", retryable: false })).toBe(true);
+    expect(errorOffersSettings({ code: "opencode", message: "x", retryable: true })).toBe(false);
     expect(errorOffersSettings({ code: "rate_limit", message: "x", retryable: true })).toBe(false);
   });
 

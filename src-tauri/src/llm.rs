@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
+use crate::opencode;
 use crate::secrets::{self, SecretError};
 use crate::settings::{Provider, Settings, Verbosity};
 use crate::state::AppState;
@@ -31,6 +32,14 @@ const MAX_SSE_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 pub struct AskChunk {
     pub request_id: String,
     pub delta: String,
+}
+
+/// Progress label emitted while an agent engine (OpenCode) runs tools between steps.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AskStatus {
+    pub request_id: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1178,10 +1187,11 @@ async fn run_ask(
     })
 }
 
-/// Runs a completion. Chunks are still emitted as `ask-chunk` events for compatibility, and the
-/// command resolves with the full text once the provider finishes. Cancellation resolves with
-/// `cancelled: true` instead of an error. Successful answers are saved to history and usage
-/// statistics before returning.
+/// Runs a completion. When OpenCode CLI is enabled and available, OpenCode runs the question
+/// with its agent tools and web search; if the CLI isn't installed, Wiri falls back to the
+/// configured provider API. Chunks are emitted for direct API streaming, and the command resolves
+/// with the full text once the engine finishes. Cancellation resolves with `cancelled: true`
+/// instead of an error. Successful answers are saved to history and usage statistics first.
 pub async fn ask(
     app: AppHandle,
     state: &AppState,
@@ -1195,6 +1205,51 @@ pub async fn ask(
     // "Continue conversation" passes the previous answer's history id; earlier turns are walked
     // through parent links and sent as user/assistant message pairs before the new question.
     let context = state.conversation_context(parent_id.as_deref());
+
+    if settings.use_opencode {
+        if let Some(binary) = opencode::detect() {
+            let token = state.begin_request(&request_id);
+            let result = opencode::run(
+                &app,
+                &request_id,
+                &prompt,
+                &context,
+                &settings,
+                &binary,
+                &token,
+            )
+            .await;
+            state.finish_request(&request_id);
+            match result {
+                Ok(outcome) => {
+                    if !outcome.cancelled {
+                        if let Err(err) = state.record_history(
+                            &request_id,
+                            &prompt,
+                            &outcome.text,
+                            parent_id.as_deref(),
+                        ) {
+                            eprintln!("[wiri] Couldn't save OpenCode answer to history: {err}");
+                        }
+                        if let Err(err) = state.record_opencode_usage(outcome.usage) {
+                            eprintln!("[wiri] Couldn't save OpenCode token usage: {err}");
+                        }
+                    }
+                    return Ok(AskResult {
+                        request_id,
+                        text: outcome.text,
+                        cancelled: outcome.cancelled,
+                    });
+                }
+                Err(opencode::RunError::Unavailable(err)) => {
+                    eprintln!(
+                        "[wiri] OpenCode CLI couldn't start ({err}); falling back to the configured provider."
+                    );
+                }
+                Err(opencode::RunError::Ask(err)) => return Err(err),
+            }
+        }
+    }
 
     let api_key = load_api_key(settings.provider)?;
     if api_key.is_none() && settings.provider != Provider::OpenaiCompatible {

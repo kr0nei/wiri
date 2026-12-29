@@ -1,4 +1,5 @@
 export type Provider = "openai" | "anthropic" | "openai_compatible";
+export type UsageProvider = Provider | "opencode";
 export type Verbosity = "concise" | "balanced" | "detailed";
 export type Effort = "auto" | "low" | "medium" | "high";
 export type Theme = "light" | "dark";
@@ -12,6 +13,8 @@ export interface Settings {
   verbosity: Verbosity;
   effort: Effort;
   backgroundAnswers: boolean;
+  useOpencode: boolean;
+  opencodeModel: string;
   temperature: number;
   theme: Theme;
   hotkey: string;
@@ -24,9 +27,15 @@ export interface KeysConfigured {
   openai_compatible: boolean;
 }
 
+export interface OpenCodeInfo {
+  available: boolean;
+  path: string | null;
+}
+
 export interface SettingsInfo {
   settings: Settings;
   keysConfigured: KeysConfigured;
+  opencode: OpenCodeInfo;
   keyringAvailable: boolean;
   hotkeyError: string | null;
   version: string;
@@ -47,7 +56,7 @@ export interface ConversationSeed {
 }
 
 export interface ProviderUsage {
-  provider: Provider;
+  provider: UsageProvider;
   requests: number;
   inputTokens: number;
   outputTokens: number;
@@ -77,6 +86,11 @@ export interface AskChunk {
   delta: string;
 }
 
+export interface AskStatus {
+  requestId: string;
+  status: string;
+}
+
 export interface AskResult {
   requestId: string;
   text: string;
@@ -99,6 +113,7 @@ export interface ViewChangedPayload {
 }
 
 export const EVENT_ASK_CHUNK = "ask-chunk";
+export const EVENT_ASK_STATUS = "ask-status";
 export const EVENT_SHOW_ANSWER = "show-answer";
 export const EVENT_PALETTE_SUMMON = "palette-summon";
 export const EVENT_VIEW_CHANGED = "view-changed";
@@ -171,6 +186,10 @@ export const PROVIDERS: ProviderMeta[] = [
 
 export function providerMeta(provider: Provider): ProviderMeta {
   return PROVIDERS.find((item) => item.id === provider) ?? PROVIDERS[0];
+}
+
+export function usageProviderName(provider: UsageProvider): string {
+  return provider === "opencode" ? "OpenCode" : providerMeta(provider).name;
 }
 
 export function isKeyConfigured(info: SettingsInfo | null, provider: Provider): boolean {

@@ -25,12 +25,6 @@ pub enum Provider {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 3] = [
-        Provider::Openai,
-        Provider::Anthropic,
-        Provider::OpenaiCompatible,
-    ];
-
     pub fn as_str(self) -> &'static str {
         match self {
             Provider::Openai => "openai",
@@ -128,6 +122,11 @@ pub struct Settings {
     /// Off (default): wait in the palette and show the answer inline. On: close immediately and
     /// notify when the answer is ready.
     pub background_answers: bool,
+    /// Prefer the OpenCode CLI (agent tools + web search) when it is installed; otherwise fall
+    /// back to calling the selected provider API directly.
+    pub use_opencode: bool,
+    /// Optional `provider/model` passed to `opencode run --model`. Empty uses OpenCode's default.
+    pub opencode_model: String,
     pub temperature: f32,
     pub theme: Theme,
     pub hotkey: String,
@@ -144,6 +143,8 @@ impl Default for Settings {
             verbosity: Verbosity::Balanced,
             effort: Effort::Auto,
             background_answers: false,
+            use_opencode: true,
+            opencode_model: String::new(),
             temperature: DEFAULT_TEMPERATURE,
             theme: Theme::Light,
             hotkey: DEFAULT_HOTKEY.to_string(),
@@ -203,6 +204,22 @@ impl Settings {
             return Err(format!(
                 "System prompt is too long (maximum {MAX_SYSTEM_PROMPT_CHARS} characters)."
             ));
+        }
+
+        next.opencode_model = next.opencode_model.trim().to_string();
+        if next.opencode_model.chars().count() > MAX_MODEL_CHARS {
+            return Err(format!(
+                "OpenCode model name is too long (maximum {MAX_MODEL_CHARS} characters)."
+            ));
+        }
+        if !next.opencode_model.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '-' | '_' | '.' | '/' | '#' | '~' | ':' | '@' | '+')
+        }) {
+            return Err(
+                "OpenCode model contains invalid characters. Use a provider/model name like openai/gpt-4.1-mini."
+                    .into(),
+            );
         }
 
         if !next.temperature.is_finite() || !(0.0..=1.0).contains(&next.temperature) {
@@ -314,10 +331,55 @@ mod tests {
         assert!(json.contains("\"theme\": \"light\""));
         assert!(json.contains("\"effort\": \"auto\""));
         assert!(json.contains("\"backgroundAnswers\": false"));
+        assert!(json.contains("\"useOpencode\": true"));
+        assert!(json.contains("\"opencodeModel\": \"\""));
         assert_eq!(Settings::from_json_str(&json).unwrap(), defaults);
 
         let bg = Settings::from_json_str(r#"{"backgroundAnswers":true}"#).unwrap();
         assert!(bg.background_answers);
+        let legacy = Settings::from_json_str(r#"{"model":"gpt-4.1-mini"}"#).unwrap();
+        assert!(legacy.use_opencode);
+        assert!(legacy.opencode_model.is_empty());
+    }
+
+    #[test]
+    fn opencode_settings_validate_and_round_trip() {
+        let parsed = Settings::from_json_str(
+            r#"{"useOpencode":false,"opencodeModel":" openrouter/anthropic/claude-sonnet-4 "}"#,
+        )
+        .unwrap();
+        assert!(!parsed.use_opencode);
+        let normalized = parsed.validate().unwrap();
+        assert_eq!(
+            normalized.opencode_model,
+            "openrouter/anthropic/claude-sonnet-4"
+        );
+        assert_eq!(
+            Settings::from_json_str(&normalized.to_json_pretty().unwrap())
+                .unwrap()
+                .opencode_model,
+            "openrouter/anthropic/claude-sonnet-4"
+        );
+
+        for bad in [
+            "bad model",
+            "openai/model&whoami",
+            "openai/model\nnext",
+            "bad\"quote",
+            "openai/model\rnext",
+            "openai/model(1)",
+        ] {
+            let invalid = Settings {
+                opencode_model: bad.into(),
+                ..Settings::default()
+            };
+            assert!(invalid.validate().is_err(), "expected {bad:?} to fail");
+        }
+        let too_long = Settings {
+            opencode_model: "a".repeat(MAX_MODEL_CHARS + 1),
+            ..Settings::default()
+        };
+        assert!(too_long.validate().is_err());
     }
 
     #[test]
@@ -369,6 +431,8 @@ mod tests {
         assert_eq!(parsed.system_prompt, DEFAULT_SYSTEM_PROMPT);
         assert!(!parsed.launch_at_login);
         assert!(!parsed.background_answers);
+        assert!(parsed.use_opencode);
+        assert!(parsed.opencode_model.is_empty());
     }
 
     #[test]
@@ -442,7 +506,11 @@ mod tests {
 
     #[test]
     fn provider_parse_round_trip() {
-        for provider in Provider::ALL {
+        for provider in [
+            Provider::Openai,
+            Provider::Anthropic,
+            Provider::OpenaiCompatible,
+        ] {
             assert_eq!(Provider::parse(provider.as_str()).unwrap(), provider);
         }
         assert!(Provider::parse("other").is_err());

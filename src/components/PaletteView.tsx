@@ -34,10 +34,12 @@ import { isCopyShortcut } from "../lib/hotkey";
 import { normalizeAnswer } from "../lib/markdown";
 import {
   EVENT_ASK_CHUNK,
+  EVENT_ASK_STATUS,
   MAX_PROMPT_CHARS,
   type AskChunk,
   type AskError,
   type AskResult,
+  type AskStatus,
   type ConversationSeed,
   type SettingsInfo,
 } from "../lib/types";
@@ -95,6 +97,8 @@ export function PaletteView({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<AskError | null>(null);
   const [stopping, setStopping] = useState(false);
+  // Progress label for engine tool calls (for example "Searching the web…").
+  const [thinkingStatus, setThinkingStatus] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -164,16 +168,20 @@ export function PaletteView({
     };
   }, []);
 
-  // While an inline answer is displayed, Rust ignores focus loss so clicking away does not close
-  // the window; the explicit X (or Esc/hotkey) dismisses it. Settings mode is never overwritten.
+  // While an answer is generating or displayed, Rust ignores focus loss so clicking away does not
+  // close the window; the explicit X (or Esc/hotkey) dismisses it. Settings mode is never
+  // overwritten.
   useEffect(() => {
-    void bridge.invoke("set_answer_open", { open: phase === "answer" }).catch(() => {});
+    void bridge
+      .invoke("set_answer_open", { open: phase === "thinking" || phase === "answer" })
+      .catch(() => {});
   }, [phase]);
 
-  // Subscribe to streamed chunks for the duration of this palette session.
+  // Subscribe to streamed chunks and tool-progress labels for the duration of this palette session.
   useEffect(() => {
     let disposed = false;
-    let unlisten: (() => void) | null = null;
+    let unlistenChunk: (() => void) | null = null;
+    let unlistenStatus: (() => void) | null = null;
     listenerReadyRef.current = bridge
       .listen<AskChunk>(EVENT_ASK_CHUNK, (chunk) => {
         if (!chunk.delta || chunk.requestId !== requestIdRef.current) return;
@@ -181,12 +189,24 @@ export function PaletteView({
       })
       .then((off) => {
         if (disposed) off();
-        else unlisten = off;
+        else unlistenChunk = off;
       })
       .catch((err) => console.warn("Wiri couldn't subscribe to answer updates", err));
+    void bridge
+      .listen<AskStatus>(EVENT_ASK_STATUS, (update) => {
+        if (disposed || update.requestId !== requestIdRef.current) return;
+        const status = update.status.trim();
+        if (status) setThinkingStatus(status);
+      })
+      .then((off) => {
+        if (disposed) off();
+        else unlistenStatus = off;
+      })
+      .catch((err) => console.warn("Wiri couldn't subscribe to answer progress", err));
     return () => {
       disposed = true;
-      if (unlisten) unlisten();
+      if (unlistenChunk) unlistenChunk();
+      if (unlistenStatus) unlistenStatus();
     };
   }, []);
 
@@ -361,6 +381,7 @@ export function PaletteView({
       clearCopyTimer();
       clearSavedTimer();
       setStopping(false);
+      setThinkingStatus(null);
       setError(null);
       setEditing(false);
       setDraft("");
@@ -389,6 +410,7 @@ export function PaletteView({
         requestIdRef.current = null;
         clearStopTimer();
         setStopping(false);
+        setThinkingStatus(null);
 
         if (result.cancelled) {
           setHistoryId(null);
@@ -412,6 +434,7 @@ export function PaletteView({
         requestIdRef.current = null;
         clearStopTimer();
         setStopping(false);
+        setThinkingStatus(null);
         setHistoryId(null);
         setError(normalizeAskError(err));
         setPhase("error");
@@ -440,6 +463,7 @@ export function PaletteView({
       if (requestIdRef.current !== id) return;
       requestIdRef.current = null;
       setStopping(false);
+      setThinkingStatus(null);
       setHistoryId(null);
       setPhase("idle");
       setAnswer("");
@@ -466,6 +490,7 @@ export function PaletteView({
     setDraft("");
     setError(null);
     setStopping(false);
+    setThinkingStatus(null);
     setCopied(false);
     setCopyFailed(false);
     setSavedFlash(false);
@@ -490,6 +515,7 @@ export function PaletteView({
     setDraft("");
     setError(null);
     setStopping(false);
+    setThinkingStatus(null);
     setCopied(false);
     setCopyFailed(false);
     setSavedFlash(false);
@@ -511,6 +537,7 @@ export function PaletteView({
     setDraft("");
     setError(null);
     setStopping(false);
+    setThinkingStatus(null);
     setCopied(false);
     setCopyFailed(false);
     setSavedFlash(false);
@@ -655,9 +682,9 @@ export function PaletteView({
   }, [phase, editing, hidePalette, openSettings, copyAnswer, beginEditing, cancelEditing]);
 
   const handleBackdropMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
-    // Answer cards do not close on outside clicks (Rust also ignores blur in Answer mode);
-    // use the explicit X, Esc, or the global hotkey instead.
-    if (phase === "answer") return;
+    // Generating and displayed answers do not close on outside clicks (Rust also ignores blur in
+    // those states); use the explicit X, Esc, or the global hotkey instead.
+    if (phase === "answer" || phase === "thinking") return;
     if (event.target === event.currentTarget) hidePalette();
   };
 
@@ -816,7 +843,11 @@ export function PaletteView({
             </div>
             <div className="hud__title-wrap">
               <span className="hud__eyebrow">
-                {phase === "thinking" ? (stopping ? "Stopping…" : "Thinking…") : "You asked"}
+                {phase === "thinking"
+                  ? stopping
+                    ? "Stopping…"
+                    : (thinkingStatus ?? "Thinking…")
+                  : "You asked"}
               </span>
               <span className="hud__title" title={submittedQuery}>
                 {submittedQuery}

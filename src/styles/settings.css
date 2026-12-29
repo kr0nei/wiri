@@ -1336,6 +1336,10 @@
   background: var(--pine-text);
 }
 
+.usage-dot--opencode {
+  background: var(--ink-2);
+}
+
 .usage-action-error {
   margin: 10px 2px 0;
 }

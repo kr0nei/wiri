@@ -11,6 +11,43 @@ use crate::settings::Provider;
 pub const USAGE_FILE: &str = "usage.json";
 pub const USAGE_VERSION: u32 = 1;
 
+/// Provider bucket shown in Settings → Token usage. OpenCode is tracked separately from the
+/// direct API providers because Wiri can use either engine for the same configured provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageProvider {
+    Openai,
+    Anthropic,
+    OpenaiCompatible,
+    Opencode,
+}
+
+impl UsageProvider {
+    pub const ALL: [UsageProvider; 4] = [
+        UsageProvider::Openai,
+        UsageProvider::Anthropic,
+        UsageProvider::OpenaiCompatible,
+        UsageProvider::Opencode,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UsageProvider::Openai => "openai",
+            UsageProvider::Anthropic => "anthropic",
+            UsageProvider::OpenaiCompatible => "openai_compatible",
+            UsageProvider::Opencode => "opencode",
+        }
+    }
+
+    pub fn from_api(provider: Provider) -> Self {
+        match provider {
+            Provider::Openai => UsageProvider::Openai,
+            Provider::Anthropic => UsageProvider::Anthropic,
+            Provider::OpenaiCompatible => UsageProvider::OpenaiCompatible,
+        }
+    }
+}
+
 /// Tokens reported by a provider for a single answer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,7 +110,7 @@ impl Default for UsageFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUsage {
-    pub provider: Provider,
+    pub provider: UsageProvider,
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -165,7 +202,7 @@ impl UsageStore {
 
     /// Records one completed non-cancelled answer. Token counts may be zero when an
     /// OpenAI-compatible server doesn't report usage metadata.
-    pub fn record(&mut self, provider: Provider, usage: TokenUsage) -> Result<(), String> {
+    pub fn record(&mut self, provider: UsageProvider, usage: TokenUsage) -> Result<(), String> {
         self.providers
             .entry(provider.as_str().to_string())
             .or_default()
@@ -178,9 +215,9 @@ impl UsageStore {
         let mut requests = 0u64;
         let mut input_tokens = 0u64;
         let mut output_tokens = 0u64;
-        let mut providers = Vec::with_capacity(Provider::ALL.len());
+        let mut providers = Vec::with_capacity(UsageProvider::ALL.len());
 
-        for provider in Provider::ALL {
+        for provider in UsageProvider::ALL {
             let Some(counters) = self.providers.get(provider.as_str()).copied() else {
                 continue;
             };
@@ -292,27 +329,30 @@ mod tests {
         assert_eq!(empty.last_updated_at, None);
 
         store
-            .record(Provider::Openai, TokenUsage::new(120, 80))
+            .record(UsageProvider::Openai, TokenUsage::new(120, 80))
             .unwrap();
         store
-            .record(Provider::Openai, TokenUsage::new(30, 20))
+            .record(UsageProvider::Openai, TokenUsage::new(30, 20))
             .unwrap();
         // A compatible server that doesn't report usage still counts as a request.
         store
-            .record(Provider::OpenaiCompatible, TokenUsage::default())
+            .record(UsageProvider::OpenaiCompatible, TokenUsage::default())
+            .unwrap();
+        store
+            .record(UsageProvider::Opencode, TokenUsage::new(15, 5))
             .unwrap();
 
         let summary = store.summary();
-        assert_eq!(summary.requests, 3);
-        assert_eq!(summary.input_tokens, 150);
-        assert_eq!(summary.output_tokens, 100);
-        assert_eq!(summary.total_tokens, 250);
+        assert_eq!(summary.requests, 4);
+        assert_eq!(summary.input_tokens, 165);
+        assert_eq!(summary.output_tokens, 105);
+        assert_eq!(summary.total_tokens, 270);
         assert!(summary.last_updated_at.is_some());
 
         let openai = summary
             .providers
             .iter()
-            .find(|row| row.provider == Provider::Openai)
+            .find(|row| row.provider == UsageProvider::Openai)
             .unwrap();
         assert_eq!(openai.requests, 2);
         assert_eq!(openai.input_tokens, 150);
@@ -322,17 +362,25 @@ mod tests {
         let compatible = summary
             .providers
             .iter()
-            .find(|row| row.provider == Provider::OpenaiCompatible)
+            .find(|row| row.provider == UsageProvider::OpenaiCompatible)
             .unwrap();
         assert_eq!(compatible.requests, 1);
         assert_eq!(compatible.total_tokens, 0);
 
+        let opencode = summary
+            .providers
+            .iter()
+            .find(|row| row.provider == UsageProvider::Opencode)
+            .unwrap();
+        assert_eq!(opencode.requests, 1);
+        assert_eq!(opencode.total_tokens, 20);
+
         // Providers with no usage at all are omitted from the breakdown.
-        assert_eq!(summary.providers.len(), 2);
+        assert_eq!(summary.providers.len(), 3);
         assert!(summary
             .providers
             .iter()
-            .all(|row| row.provider != Provider::Anthropic));
+            .all(|row| row.provider != UsageProvider::Anthropic));
 
         let reloaded = UsageStore::load_from_path(path.clone()).summary();
         assert_eq!(reloaded, summary);
@@ -344,7 +392,7 @@ mod tests {
         let path = temp_usage_path("reset");
         let mut store = UsageStore::load_from_path(path.clone());
         store
-            .record(Provider::Anthropic, TokenUsage::new(10, 25))
+            .record(UsageProvider::Anthropic, TokenUsage::new(10, 25))
             .unwrap();
         let after_reset = store.reset().unwrap();
         assert_eq!(after_reset.requests, 0);
@@ -397,16 +445,16 @@ mod tests {
         assert_eq!(summary.last_updated_at, Some(42));
         // Only the active known provider is listed; zero providers and unknown keys stay hidden.
         assert_eq!(summary.providers.len(), 1);
-        assert_eq!(summary.providers[0].provider, Provider::Openai);
+        assert_eq!(summary.providers[0].provider, UsageProvider::Openai);
         assert!(summary
             .providers
             .iter()
-            .all(|row| row.provider != Provider::Anthropic));
+            .all(|row| row.provider != UsageProvider::Anthropic));
 
         // Recording still works after recovery.
         let mut recovered = UsageStore::load_from_path(path.clone());
         recovered
-            .record(Provider::Openai, TokenUsage::new(1, 1))
+            .record(UsageProvider::Openai, TokenUsage::new(1, 1))
             .unwrap();
         assert_eq!(recovered.summary().requests, 3);
         cleanup(&path);

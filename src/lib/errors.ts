@@ -77,6 +77,8 @@ export function errorTitle(code: string): string {
       return "Unexpected reply";
     case "provider":
       return "The model couldn't answer";
+    case "opencode":
+      return "OpenCode couldn't answer";
     default:
       return "Something went wrong";
   }
@@ -84,8 +86,8 @@ export function errorTitle(code: string): string {
 
 export function errorOffersSettings(error: AskError): boolean {
   if (SETTINGS_CODES.has(error.code)) return true;
-  // Non-retryable provider errors (bad model, 404, billing) usually need a settings change.
-  return error.code === "provider" && !error.retryable;
+  // Non-retryable provider/OpenCode errors (bad model, auth, billing) usually need a settings change.
+  return (error.code === "provider" || error.code === "opencode") && !error.retryable;
 }
 
 export function errorOffersRetry(error: AskError): boolean {
