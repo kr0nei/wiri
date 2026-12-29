@@ -54,6 +54,7 @@ import {
   type SettingsInfo,
 } from "../lib/types";
 import { MarkdownView } from "./MarkdownView";
+import { ModelNote } from "./ModelNote";
 import { Waveform, WiriMark } from "./WiriMark";
 
 type Phase = "idle" | "thinking" | "answer" | "error";
@@ -142,6 +143,7 @@ export function PaletteView({
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [answer, setAnswer] = useState("");
+  const [answerModel, setAnswerModel] = useState<string | null>(null);
   const [originalAnswer, setOriginalAnswer] = useState("");
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -467,6 +469,7 @@ export function PaletteView({
       setSavedFlash(false);
       setAnnouncement("");
       setAnswer("");
+      setAnswerModel(null);
       setOriginalAnswer("");
       setHistoryId(null);
       setSubmittedQuery(question);
@@ -492,6 +495,7 @@ export function PaletteView({
           setHistoryId(null);
           setPhase("idle");
           setAnswer("");
+          setAnswerModel(null);
           setSubmittedQuery("");
           setQuery(question);
           setAnnouncement("Stopped. Your question is ready to edit.");
@@ -499,6 +503,7 @@ export function PaletteView({
         }
 
         setAnswer(result.text);
+        setAnswerModel(result.model ?? null);
         setOriginalAnswer(result.text);
         setDraft(result.text);
         // The backend saves the completed exchange under the same id as the request.
@@ -543,6 +548,7 @@ export function PaletteView({
       setHistoryId(null);
       setPhase("idle");
       setAnswer("");
+      setAnswerModel(null);
       setSubmittedQuery("");
       setQuery(submittedQuery);
       setAnnouncement("Stopped. Your question is ready to edit.");
@@ -559,6 +565,7 @@ export function PaletteView({
     setQuery("");
     setSubmittedQuery("");
     setAnswer("");
+    setAnswerModel(null);
     setOriginalAnswer("");
     setHistoryId(null);
     setConversation(null);
@@ -586,6 +593,7 @@ export function PaletteView({
     setQuery("");
     setSubmittedQuery("");
     setAnswer("");
+    setAnswerModel(null);
     setOriginalAnswer("");
     setHistoryId(null);
     setEditing(false);
@@ -609,6 +617,7 @@ export function PaletteView({
     setQuery(submittedQuery);
     setSubmittedQuery("");
     setAnswer("");
+    setAnswerModel(null);
     setOriginalAnswer("");
     setHistoryId(null);
     setEditing(false);
@@ -1241,6 +1250,7 @@ export function PaletteView({
               )}
             </footer>
           )}
+          {!streaming && <ModelNote model={answerModel} />}
         </section>
       )}
 

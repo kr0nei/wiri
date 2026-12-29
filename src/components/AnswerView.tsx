@@ -24,6 +24,7 @@ import { isCopyShortcut } from "../lib/hotkey";
 import { normalizeAnswer } from "../lib/markdown";
 import type { HistoryEntry } from "../lib/types";
 import { MarkdownView } from "./MarkdownView";
+import { ModelNote } from "./ModelNote";
 import { WiriMark } from "./WiriMark";
 
 interface AnswerViewProps {
@@ -562,6 +563,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
             </>
           )}
         </footer>
+        <ModelNote model={entry.model} />
       </section>
 
       {error && (

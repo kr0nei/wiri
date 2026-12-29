@@ -9,7 +9,7 @@ API keys stay in **Windows Credential Manager**. Settings, history, and token us
 - **Global hotkey palette** — `Ctrl+Shift+Space` by default. Frameless, always-on-top, skipped from the taskbar; starts hidden in the system tray.
 - **Inline answers (default)** — `Enter` submits, the HUD shows a thinking state with **Stop**, and the answer streams into a paper card. With OpenCode, a small activity window below the input lists tool calls as they happen (Searching the web, Running code, Running a command, etc.) with details, duration, and status.
 - **Background answers (optional)** — turn on **Settings → Answers → Background answers** to close the palette immediately after `Enter`. Rust finishes the request and sends a Windows notification ("Wiri · Answer ready" or "Wiri · Couldn't answer"); clicking the answer notification reopens that answer card.
-- **Answer card** — Markdown rendering, Copy, Regenerate / Ask again, in-place Edit (Done/Cancel updates history), Ask another, and an explicit rightmost **X**. Generating and displayed answers ignore outside clicks/window blur — close with **X**, `Esc`, the hotkey, or the tray toggle.
+- **Answer card** — Markdown rendering, Copy, Regenerate / Ask again, in-place Edit (Done/Cancel updates history), Ask another, and an explicit rightmost **X**. The model that generated the answer appears at the bottom of the card and is saved with reopened answers. Generating and displayed answers ignore outside clicks/window blur — close with **X**, `Esc`, the hotkey, or the tray toggle.
 - **Continue conversation** — **Continue conversation** sits beside **Ask another** on every answer card. It returns to the input with a context chip showing the previous question and sends prior turns (up to 8 turns / 24k chars) as conversation context. Follow-ups stay linked in history; **Ask another**, closing the palette, or the chip's X starts a fresh session.
 - **History in Settings** — completed query/answer pairs are saved newest-first (up to 100) in `%APPDATA%\com.wiri.app\history.json`. Expand an entry for full Markdown, search questions/answers, copy, delete, or clear all.
 - **Token usage in Settings** — total/input/output tokens and completed requests, plus a per-provider table showing **only providers with non-zero stats**. Stored in `usage.json`; reset with inline confirmation.
@@ -33,9 +33,11 @@ npm run tauri build               # release app + NSIS and MSI installers
 
 Outputs:
 
-- `src-tauri/target/release/bundle/nsis/Wiri_0.6.1_x64-setup.exe` (per-user installer)
-- `src-tauri/target/release/bundle/msi/Wiri_0.6.1_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Wiri_0.7.0_x64-setup.exe` (per-user installer)
+- `src-tauri/target/release/bundle/msi/Wiri_0.7.0_x64_en-US.msi`
 - `src-tauri/target/release/wiri.exe` (standalone)
+
+Tagged `v*` releases publish the setup exe, MSI, and standalone `wiri.exe` on GitHub Releases.
 
 On Windows, install the app for proper toast identity; development builds may show PowerShell's name/icon. Installers are unsigned, so SmartScreen may warn.
 
@@ -84,7 +86,7 @@ Settings are stored in `%APPDATA%\com.wiri.app\settings.json` (atomic writes; mi
 
 - `src-tauri/src/` — `lib.rs` (plugins/setup), `commands.rs` (IPC + background task), `llm.rs` (providers, SSE, effort, usage, conversation messages), `opencode.rs` (CLI detection, no-edit workspace/agent, JSONL activity/event parsing, process streaming/cancel), `history.rs` (entries, parent-linked conversations, context budget), `usage.rs`, `notifications.rs` (toasts + click handler), `settings.rs`, `secrets.rs`, `hotkey.rs`, `tray.rs`, `windows.rs` (`Palette` / `Answer` / `Settings` modes), `state.rs`.
 - `src/` — `PaletteView.tsx` (inline or background input, thinking/activity window/streaming/answer/edit, Continue conversation), `AnswerView.tsx` (answer card reopened from notifications), `SettingsView.tsx` (provider, appearance, answers, history, token usage, shortcut/startup), `MarkdownView.tsx`, `lib/`, `styles/`.
-- **Tests:** 39 Vitest frontend tests in 5 files; 74 Rust unit tests. Windows CI (`.github/workflows/build-windows.yml`) runs fmt, clippy, tests, frontend build, and NSIS/MSI bundles.
+- **Tests:** 39 Vitest frontend tests in 5 files; 75 Rust unit tests. Windows CI (`.github/workflows/build-windows.yml`) runs fmt, clippy, tests, frontend build, and NSIS/MSI bundles.
 
 ## Known limitations
 

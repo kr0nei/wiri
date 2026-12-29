@@ -29,6 +29,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_STDERR_BYTES: u64 = 64 * 1024;
 const MAX_DETAIL_CHARS: usize = 240;
 const MAX_ACTIVITY_DETAIL_CHARS: usize = 180;
+const MAX_MODEL_CHARS: usize = 200;
 
 /// Project config for OpenCode v2. Wiri runs the CLI with its private workspace as the working
 /// directory so this config is picked up without touching the user's own OpenCode files. Setting
@@ -94,6 +95,10 @@ pub struct RunOutcome {
     pub text: String,
     pub usage: TokenUsage,
     pub cancelled: bool,
+    /// Model that generated the answer (resolved from the OpenCode session when available).
+    pub model: Option<String>,
+    /// OpenCode session id captured from the JSON event stream; used to look up the model.
+    pub session_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -311,16 +316,15 @@ fn configure_command(mut command: Command) -> Command {
     command
 }
 
-fn command_for(binary: &OpenCodeBinary, settings: &Settings) -> Command {
-    let args = build_args(settings);
+fn command_with_args(binary: &OpenCodeBinary, args: &[String]) -> Command {
     #[cfg(windows)]
     if needs_cmd_shim(&binary.path) {
         // cmd.exe has its own quoting rules; raw_arg is required to wrap the whole /C line so
-        // paths containing spaces keep working. The model setting is validated to safe ASCII.
+        // paths containing spaces keep working. Callers only pass validated/safe arguments.
         let mut command = Command::new("cmd.exe");
         command.args(["/D", "/V:OFF", "/S", "/C"]);
         let mut line = format!("\"{}\"", binary.path.display());
-        for arg in &args {
+        for arg in args {
             line.push(' ');
             line.push_str(arg);
         }
@@ -328,8 +332,102 @@ fn command_for(binary: &OpenCodeBinary, settings: &Settings) -> Command {
         return configure_command(command);
     }
     let mut command = Command::new(&binary.path);
-    command.args(&args);
+    command.args(args);
     configure_command(command)
+}
+
+fn command_for(binary: &OpenCodeBinary, settings: &Settings) -> Command {
+    command_with_args(binary, &build_args(settings))
+}
+
+fn valid_session_id(session_id: &str) -> bool {
+    !session_id.is_empty()
+        && session_id.len() <= 80
+        && session_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// Reads the actual model used for an OpenCode session from the local OpenCode API. The CLI's
+/// JSONL output doesn't include model metadata, but session messages do.
+async fn fetch_session_model(
+    binary: &OpenCodeBinary,
+    major: Option<u32>,
+    workspace: &Path,
+    session_id: &str,
+) -> Option<String> {
+    if major == Some(1) || !valid_session_id(session_id) {
+        return None;
+    }
+    let args = vec![
+        "api".to_string(),
+        "get".to_string(),
+        format!("/api/session/{session_id}/message"),
+    ];
+    let mut command = command_with_args(binary, &args);
+    command.current_dir(workspace);
+    let output = tokio::time::timeout(VERSION_TIMEOUT, command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+    format_session_model(&value)
+}
+
+fn format_session_model(value: &Value) -> Option<String> {
+    let messages = value.get("data")?.as_array()?;
+    let mut model: Option<String> = None;
+    for message in messages {
+        if message.get("type").and_then(Value::as_str) != Some("assistant") {
+            continue;
+        }
+        let Some(info) = message.get("model") else {
+            continue;
+        };
+        let provider = info
+            .get("providerID")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let id = info
+            .get("id")
+            .and_then(Value::as_str)
+            .or_else(|| info.get("modelID").and_then(Value::as_str))
+            .unwrap_or("")
+            .trim();
+        if id.is_empty() {
+            continue;
+        }
+        let full = if provider.is_empty() || id.starts_with(&format!("{provider}/")) {
+            id.to_string()
+        } else {
+            format!("{provider}/{id}")
+        };
+        model = Some(truncate_detail(&full, MAX_MODEL_CHARS));
+    }
+    model
+}
+
+async fn resolve_model(
+    binary: &OpenCodeBinary,
+    major: Option<u32>,
+    workspace: &Path,
+    session_id: Option<&str>,
+    settings: &Settings,
+) -> Option<String> {
+    let configured = settings.opencode_model.trim();
+    if !configured.is_empty() {
+        return Some(configured.to_string());
+    }
+    if let Some(session_id) = session_id {
+        if let Some(model) = fetch_session_model(binary, major, workspace, session_id).await {
+            return Some(model);
+        }
+    }
+    Some("OpenCode default".to_string())
 }
 
 /// Returns the OpenCode major version for a binary, cached per path. Used to choose between the
@@ -447,7 +545,7 @@ pub async fn run(
     let prompt_text = build_prompt(settings, prompt, context);
     let mut command = command_for(binary, settings);
     command.current_dir(&workspace);
-    run_process(
+    let mut outcome = run_process(
         command,
         prompt_text,
         request_id,
@@ -465,7 +563,18 @@ pub async fn run(
             );
         },
     )
-    .await
+    .await?;
+    if !outcome.cancelled {
+        outcome.model = resolve_model(
+            binary,
+            version,
+            &workspace,
+            outcome.session_id.as_deref(),
+            settings,
+        )
+        .await;
+    }
+    Ok(outcome)
 }
 
 async fn run_process<F, S>(
@@ -607,6 +716,8 @@ where
             text: String::new(),
             usage: TokenUsage::default(),
             cancelled: true,
+            model: None,
+            session_id: None,
         });
     }
     if timed_out {
@@ -628,9 +739,12 @@ fn finish_run(
     status: Option<std::process::ExitStatus>,
     stderr_text: String,
 ) -> Result<RunOutcome, RunError> {
+    let session_id = parser.session_id.clone();
     let exit_ok = status.is_some_and(|status| status.success());
     let exit_code = status.and_then(|status| status.code());
-    finalize_run(parser, exit_ok, exit_code, &stderr_text)
+    let mut outcome = finalize_run(parser, exit_ok, exit_code, &stderr_text)?;
+    outcome.session_id = session_id;
+    Ok(outcome)
 }
 
 fn finalize_run(
@@ -693,6 +807,8 @@ fn finalize_run(
         text,
         usage: parser.usage,
         cancelled: false,
+        model: None,
+        session_id: None,
     })
 }
 
@@ -705,6 +821,7 @@ struct EventParser {
     error: Option<String>,
     finished_stop: bool,
     tool_count: u64,
+    session_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -728,6 +845,7 @@ impl EventParser {
             error: None,
             finished_stop: false,
             tool_count: 0,
+            session_id: None,
         }
     }
 
@@ -747,6 +865,11 @@ impl EventParser {
                 return None;
             }
         };
+        if let Some(session_id) = value.get("sessionID").and_then(Value::as_str) {
+            if !session_id.is_empty() {
+                self.session_id = Some(session_id.to_string());
+            }
+        }
         let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
         let part = value.get("part");
         match kind {
@@ -1234,6 +1357,35 @@ mod tests {
         assert_eq!(parser.final_text(), "Final answer");
         assert_eq!(parser.usage.input_tokens, 20);
         assert_eq!(parser.usage.output_tokens, 6);
+        assert_eq!(parser.session_id.as_deref(), Some("ses_1"));
+    }
+
+    #[test]
+    fn formats_model_from_session_messages() {
+        let response = serde_json::json!({
+            "data": [
+                { "type": "user", "text": "hi" },
+                { "type": "assistant", "model": { "id": "deepseek/deepseek-v4.1-flash-1214", "providerID": "openrouter" } },
+                { "type": "assistant", "model": { "id": "deepseek-v4.1-flash-free", "providerID": "opencode" } }
+            ]
+        });
+        assert_eq!(
+            format_session_model(&response).as_deref(),
+            Some("opencode/deepseek-v4.1-flash-free")
+        );
+
+        let prefixed = serde_json::json!({
+            "data": [
+                { "type": "assistant", "model": { "id": "deepseek/deepseek-v4.1-flash-1214", "providerID": "openrouter" } }
+            ]
+        });
+        assert_eq!(
+            format_session_model(&prefixed).as_deref(),
+            Some("openrouter/deepseek/deepseek-v4.1-flash-1214")
+        );
+        assert!(format_session_model(&serde_json::json!({ "data": [] })).is_none());
+        assert!(valid_session_id("ses_abc-123"));
+        assert!(!valid_session_id("ses abc; rm -rf"));
     }
 
     #[test]
@@ -1312,7 +1464,7 @@ mod tests {
         fs::write(
             &events,
             [
-                r#"{"type":"tool_use","part":{"type":"tool","id":"call_fake","tool":"websearch","state":{"status":"completed","input":{"query":"coffee"},"time":{"start":1000,"end":2200}}}}"#,
+                r#"{"type":"tool_use","sessionID":"ses_fake","part":{"type":"tool","id":"call_fake","tool":"websearch","state":{"status":"completed","input":{"query":"coffee"},"time":{"start":1000,"end":2200}}}}"#,
                 r#"{"type":"text","part":{"type":"text","messageID":"m1","text":"Fake OpenCode answer"}}"#,
                 r#"{"type":"step_finish","part":{"type":"step-finish","reason":"stop","tokens":{"input":7,"output":2,"reasoning":1,"cache":{"read":3,"write":0}}}}"#,
             ]
@@ -1362,6 +1514,8 @@ mod tests {
         assert_eq!(outcome.text, "Fake OpenCode answer");
         assert_eq!(outcome.usage, TokenUsage::new(10, 3));
         assert!(!outcome.cancelled);
+        assert_eq!(outcome.session_id.as_deref(), Some("ses_fake"));
+        assert!(outcome.model.is_none());
         assert!(started);
         assert_eq!(activities.len(), 1);
         assert_eq!(activities[0].request_id, "req-fake");

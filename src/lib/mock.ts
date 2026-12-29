@@ -137,7 +137,7 @@ function info(): SettingsInfo {
     opencode: { ...opencodeInfo },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.6.1",
+    version: "0.7.0",
   };
 }
 
@@ -215,6 +215,9 @@ async function mockAsk(
   const state = { id: requestId, cancelled: false };
   const useOpencode = settings.useOpencode && opencodeInfo.available;
   const provider: UsageProvider = useOpencode ? "opencode" : settings.provider;
+  const model = useOpencode
+    ? settings.opencodeModel.trim() || "opencode/deepseek-v4.1-flash-free"
+    : settings.model.trim();
   (
     window as unknown as { __wiriLastAskEngine?: string }
   ).__wiriLastAskEngine = useOpencode ? "opencode" : "api";
@@ -225,7 +228,9 @@ async function mockAsk(
 
   // Simulate a short "thinking" phase with a couple of tool-activity entries.
   for (let waited = 0; waited < 1200; waited += 50) {
-    if (state.cancelled) return { requestId, text: "", cancelled: true };
+    if (state.cancelled) {
+      return { requestId, text: "", cancelled: true, model: null };
+    }
     if (useOpencode && waited === 250) {
       emit(EVENT_ASK_ACTIVITY, {
         requestId,
@@ -279,7 +284,7 @@ async function mockAsk(
   while (index < full.length) {
     if (state.cancelled) {
       if (activeAsk === state) activeAsk = null;
-      return { requestId, text: full.slice(0, index), cancelled: true };
+      return { requestId, text: full.slice(0, index), cancelled: true, model: null };
     }
     const step = 5 + Math.floor(Math.random() * 9);
     const delta = full.slice(index, index + step);
@@ -289,7 +294,7 @@ async function mockAsk(
   }
   if (state.cancelled) {
     if (activeAsk === state) activeAsk = null;
-    return { requestId, text: full, cancelled: true };
+    return { requestId, text: full, cancelled: true, model: null };
   }
   if (activeAsk === state) activeAsk = null;
   const validParent =
@@ -300,13 +305,14 @@ async function mockAsk(
       parentId: validParent,
       query: prompt.trim(),
       answer: full,
+      model,
       createdAt: Date.now(),
       updatedAt: null,
     },
     ...history.filter((entry) => entry.id !== requestId),
   ].slice(0, MAX_HISTORY_ENTRIES);
   recordMockUsage(provider, prompt, full);
-  return { requestId, text: full, cancelled: false };
+  return { requestId, text: full, cancelled: false, model };
 }
 
 function mockCopy(text: string): void {

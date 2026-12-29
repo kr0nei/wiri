@@ -111,8 +111,9 @@ impl AppState {
         query: &str,
         answer: &str,
         parent_id: Option<&str>,
+        model: Option<&str>,
     ) -> Result<(), String> {
-        lock(&self.history).record(id, query, answer, parent_id)
+        lock(&self.history).record(id, query, answer, parent_id, model)
     }
 
     pub fn conversation_context(&self, parent_id: Option<&str>) -> Vec<(String, String)> {

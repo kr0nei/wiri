@@ -46,6 +46,7 @@ export interface HistoryEntry {
   parentId: string | null;
   query: string;
   answer: string;
+  model: string | null;
   createdAt: number;
   updatedAt: number | null;
 }
@@ -106,6 +107,7 @@ export interface AskResult {
   requestId: string;
   text: string;
   cancelled: boolean;
+  model: string | null;
 }
 
 export interface AskError {

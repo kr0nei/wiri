@@ -15,6 +15,7 @@ pub const MAX_CONTEXT_TURNS: usize = 8;
 pub const MAX_CONTEXT_CHARS: usize = 24_000;
 pub const MAX_CONTEXT_QUERY_CHARS: usize = 4_000;
 const MAX_ID_CHARS: usize = 80;
+const MAX_MODEL_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +26,9 @@ pub struct HistoryEntry {
     pub parent_id: Option<String>,
     pub query: String,
     pub answer: String,
+    /// Model that generated this answer (added in v0.7.0; absent on older entries).
+    #[serde(default)]
+    pub model: Option<String>,
     pub created_at: u64,
     #[serde(default)]
     pub updated_at: Option<u64>,
@@ -140,6 +144,7 @@ impl HistoryStore {
         query: &str,
         answer: &str,
         parent_id: Option<&str>,
+        model: Option<&str>,
     ) -> Result<(), String> {
         validate_id(id)?;
         let query = query.trim();
@@ -159,6 +164,10 @@ impl HistoryStore {
                     && self.entries.iter().any(|entry| entry.id == *parent)
             })
             .map(str::to_owned);
+        let model = model
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| truncate_chars(value, MAX_MODEL_CHARS));
 
         self.entries.retain(|entry| entry.id != id);
         self.entries.insert(
@@ -168,6 +177,7 @@ impl HistoryStore {
                 parent_id,
                 query: query.to_string(),
                 answer: answer.to_string(),
+                model,
                 created_at: now_ms(),
                 updated_at: None,
             },
@@ -380,10 +390,17 @@ mod tests {
                 "  What is Wiri?  ",
                 "  A desktop assistant.  ",
                 None,
+                Some("  gpt-4.1-mini  "),
             )
             .unwrap();
         store
-            .record("req-2", "Second question", "Second answer", Some("req-1"))
+            .record(
+                "req-2",
+                "Second question",
+                "Second answer",
+                Some("req-1"),
+                Some("claude-sonnet-4-5"),
+            )
             .unwrap();
         let entries = store.entries();
         assert_eq!(entries.len(), 2);
@@ -391,9 +408,11 @@ mod tests {
         assert_eq!(entries[0].parent_id.as_deref(), Some("req-1"));
         assert_eq!(entries[0].query, "Second question");
         assert_eq!(entries[0].answer, "Second answer");
+        assert_eq!(entries[0].model.as_deref(), Some("claude-sonnet-4-5"));
         assert_eq!(entries[0].updated_at, None);
         assert_eq!(entries[1].query, "What is Wiri?");
         assert_eq!(entries[1].answer, "A desktop assistant.");
+        assert_eq!(entries[1].model.as_deref(), Some("gpt-4.1-mini"));
 
         let mut reloaded = HistoryStore::load_from_path(path.clone());
         assert_eq!(reloaded.entries(), entries);
@@ -455,6 +474,7 @@ mod tests {
                     &format!("Question {index}"),
                     &format!("Answer {index}"),
                     None,
+                    None,
                 )
                 .unwrap();
         }
@@ -463,25 +483,29 @@ mod tests {
         assert_eq!(entries[0].id, format!("req-{}", MAX_HISTORY_ENTRIES + 4));
         assert_eq!(entries.last().unwrap().id, "req-5");
 
-        assert!(store.record("bad id!", "q", "a", None).is_err());
-        assert!(store.record("", "q", "a", None).is_err());
-        assert!(store.record("req-x", "   ", "a", None).is_err());
-        assert!(store.record("req-x", "q", "   ", None).is_err());
+        assert!(store.record("bad id!", "q", "a", None, None).is_err());
+        assert!(store.record("", "q", "a", None, None).is_err());
+        assert!(store.record("req-x", "   ", "a", None, None).is_err());
+        assert!(store.record("req-x", "q", "   ", None, None).is_err());
         assert!(store.update_answer("req-x", "   ").is_err());
         assert!(store.delete("bad id!").is_err());
 
         let too_long = "a".repeat(MAX_ANSWER_CHARS + 1);
-        assert!(store.record("req-long", "q", &too_long, None).is_err());
+        assert!(store
+            .record("req-long", "q", &too_long, None, None)
+            .is_err());
         assert_eq!(store.entries().len(), MAX_HISTORY_ENTRIES);
     }
 
     #[test]
     fn conversation_context_walks_chain_and_splices_on_delete() {
         let mut store = HistoryStore::in_memory();
-        store.record("t1", "Q1", "A1", None).unwrap();
-        store.record("t2", "Q2", "A2", Some("t1")).unwrap();
-        store.record("t3", "Q3", "A3", Some("t2")).unwrap();
-        store.record("t4", "Q4", "A4", Some("missing")).unwrap();
+        store.record("t1", "Q1", "A1", None, None).unwrap();
+        store.record("t2", "Q2", "A2", Some("t1"), None).unwrap();
+        store.record("t3", "Q3", "A3", Some("t2"), None).unwrap();
+        store
+            .record("t4", "Q4", "A4", Some("missing"), None)
+            .unwrap();
         assert_eq!(store.get("t4").unwrap().parent_id, None);
         assert!(store.conversation_context(None).is_empty());
         assert!(store.conversation_context(Some("missing")).is_empty());
@@ -519,6 +543,7 @@ mod tests {
                     &format!("Question {index}"),
                     &long_answer,
                     parent.as_deref(),
+                    None,
                 )
                 .unwrap();
             parent = Some(id);
@@ -547,7 +572,7 @@ mod tests {
         assert!(store.entries().is_empty());
 
         // A new answer recovers the file with a clean, valid document.
-        store.record("req-1", "q", "a", None).unwrap();
+        store.record("req-1", "q", "a", None, None).unwrap();
         assert_eq!(
             HistoryStore::load_from_path(path.clone()).entries().len(),
             1
@@ -561,6 +586,7 @@ mod tests {
                     parent_id: None,
                     query: "q".into(),
                     answer: "a".into(),
+                    model: None,
                     created_at: 1,
                     updated_at: None,
                 },
@@ -569,6 +595,7 @@ mod tests {
                     parent_id: None,
                     query: "q".into(),
                     answer: "a".into(),
+                    model: None,
                     created_at: 2,
                     updated_at: None,
                 },
@@ -577,6 +604,7 @@ mod tests {
                     parent_id: None,
                     query: " ".into(),
                     answer: "a".into(),
+                    model: None,
                     created_at: 3,
                     updated_at: None,
                 },

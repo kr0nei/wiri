@@ -62,6 +62,8 @@ pub struct AskResult {
     pub request_id: String,
     pub text: String,
     pub cancelled: bool,
+    /// Model that generated the answer, shown at the bottom of the answer card.
+    pub model: Option<String>,
 }
 
 /// Structured error returned to the frontend so it can show a human-readable explanation,
@@ -1242,6 +1244,7 @@ pub async fn ask(
                             &prompt,
                             &outcome.text,
                             parent_id.as_deref(),
+                            outcome.model.as_deref(),
                         ) {
                             eprintln!("[wiri] Couldn't save OpenCode answer to history: {err}");
                         }
@@ -1253,6 +1256,7 @@ pub async fn ask(
                         request_id,
                         text: outcome.text,
                         cancelled: outcome.cancelled,
+                        model: outcome.model,
                     });
                 }
                 Err(opencode::RunError::Unavailable(err)) => {
@@ -1286,12 +1290,22 @@ pub async fn ask(
 
     match result {
         Ok(outcome) => {
+            let model = settings.model.trim();
+            let model = if model.is_empty() {
+                None
+            } else {
+                Some(model.to_string())
+            };
             if !outcome.cancelled {
                 // History and usage are convenience layers: a disk error must never discard a
                 // good answer. Both are saved before the background task fires its notification.
-                if let Err(err) =
-                    state.record_history(&request_id, &prompt, &outcome.text, parent_id.as_deref())
-                {
+                if let Err(err) = state.record_history(
+                    &request_id,
+                    &prompt,
+                    &outcome.text,
+                    parent_id.as_deref(),
+                    model.as_deref(),
+                ) {
                     eprintln!("[wiri] Couldn't save answer to history: {err}");
                 }
                 if let Err(err) = state.record_usage(settings.provider, outcome.usage) {
@@ -1302,6 +1316,7 @@ pub async fn ask(
                 request_id,
                 text: outcome.text,
                 cancelled: outcome.cancelled,
+                model,
             })
         }
         Err(err) => Err(err),
