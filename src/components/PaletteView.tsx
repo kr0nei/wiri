@@ -38,13 +38,16 @@ import {
   extractErrorMessage,
   normalizeAskError,
 } from "../lib/errors";
-import { isCopyShortcut } from "../lib/hotkey";
+import { formatHotkey, shortcutMatches } from "../lib/hotkey";
 import { normalizeAnswer } from "../lib/markdown";
 import {
+  appShortcutsFromSettings,
+  DEFAULT_APP_SHORTCUTS,
   EVENT_ASK_ACTIVITY,
   EVENT_ASK_CHUNK,
   EVENT_ASK_ENGINE,
   MAX_PROMPT_CHARS,
+  type AppShortcuts,
   type AskActivity,
   type AskChunk,
   type AskEngine,
@@ -55,6 +58,7 @@ import {
 } from "../lib/types";
 import { MarkdownView } from "./MarkdownView";
 import { ModelNote } from "./ModelNote";
+import { ShortcutKeys } from "./ShortcutKeys";
 import { Waveform, WiriMark } from "./WiriMark";
 
 type Phase = "idle" | "thinking" | "answer" | "error";
@@ -161,6 +165,7 @@ export function PaletteView({
   const [backgroundMode, setBackgroundMode] = useState<boolean | null>(null);
   const [backgroundStarting, setBackgroundStarting] = useState(false);
   const [backgroundError, setBackgroundError] = useState<string | null>(null);
+  const [shortcuts, setShortcuts] = useState<AppShortcuts>(DEFAULT_APP_SHORTCUTS);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -212,7 +217,9 @@ export function PaletteView({
     bridge
       .invoke<SettingsInfo>("get_settings")
       .then((info) => {
-        if (!disposed) setBackgroundMode(info.settings.backgroundAnswers);
+        if (disposed) return;
+        setBackgroundMode(info.settings.backgroundAnswers);
+        setShortcuts(appShortcutsFromSettings(info.settings));
       })
       .catch(() => {
         // If settings can't be read, stay with the safe classic inline behavior.
@@ -712,9 +719,8 @@ export function PaletteView({
   }, [editing, answer, clearCopyTimer, clearSavedTimer]);
 
   // Global palette shortcuts:
-  //  Esc → cancel editing if editing, otherwise dismiss.  Ctrl+, → Settings.
-  //  Answer: Ctrl/Cmd+C copies the answer when nothing is selected; Ctrl/Cmd+E edits;
-  //  Ctrl/Cmd+Enter copies. The editor handles its own Ctrl+C / Ctrl+Enter / Esc.
+  //  Esc → cancel editing if editing, otherwise dismiss.  Shortcuts come from Settings.
+  //  Answer: Copy copies when nothing is selected; Edit starts in-place editing.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -729,7 +735,7 @@ export function PaletteView({
         return;
       }
 
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key === ",") {
+      if (shortcutMatches(event, shortcuts.settings)) {
         event.preventDefault();
         openSettings();
         return;
@@ -742,7 +748,7 @@ export function PaletteView({
       const isTyping = tag === "INPUT" || tag === "TEXTAREA";
       if (isTyping) return;
 
-      if (isCopyShortcut(event)) {
+      if (shortcutMatches(event, shortcuts.copy)) {
         const selection = window.getSelection()?.toString() ?? "";
         if (selection.trim().length > 0) return; // Let the browser copy the selection.
         event.preventDefault();
@@ -750,24 +756,23 @@ export function PaletteView({
         return;
       }
 
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        (event.key.toLowerCase() === "e" || event.code === "KeyE")
-      ) {
+      if (shortcutMatches(event, shortcuts.edit)) {
         event.preventDefault();
         beginEditing(true);
-        return;
-      }
-
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key === "Enter") {
-        event.preventDefault();
-        void copyAnswer();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [phase, editing, hidePalette, openSettings, copyAnswer, beginEditing, cancelEditing]);
+  }, [
+    phase,
+    editing,
+    shortcuts,
+    hidePalette,
+    openSettings,
+    copyAnswer,
+    beginEditing,
+    cancelEditing,
+  ]);
 
   const handleBackdropMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     // Generating and displayed answers do not close on outside clicks (Rust also ignores blur in
@@ -783,8 +788,41 @@ export function PaletteView({
     void bridge.invoke("start_dragging").catch(() => {});
   };
 
+  const insertNewline = useCallback(() => {
+    const element = inputRef.current;
+    if (!element) return;
+    const start = element.selectionStart ?? query.length;
+    const end = element.selectionEnd ?? query.length;
+    const next = `${query.slice(0, start)}\n${query.slice(end)}`;
+    setQuery(next);
+    window.requestAnimationFrame(() => {
+      const current = inputRef.current;
+      if (!current) return;
+      current.focus({ preventScroll: true });
+      const caret = start + 1;
+      try {
+        current.setSelectionRange(caret, caret);
+      } catch {
+        // Some WebView versions disallow setSelectionRange before first layout.
+      }
+      autosizeInput(current);
+    });
+  }, [query]);
+
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.nativeEvent.isComposing) return;
+    if (shortcutMatches(event, shortcuts.newline)) {
+      event.preventDefault();
+      insertNewline();
+      return;
+    }
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey
+    ) {
       event.preventDefault();
       void submit();
     }
@@ -811,10 +849,10 @@ export function PaletteView({
       cancelEditing();
       return;
     }
-    if (isCopyShortcut(event)) {
+    if (shortcutMatches(event, shortcuts.copy)) {
       const element = event.currentTarget;
       if (element.selectionStart === element.selectionEnd) {
-        // Nothing selected: Ctrl/Cmd+C copies the whole (edited) answer.
+        // Nothing selected: the copy shortcut copies the whole (edited) answer.
         event.preventDefault();
         event.stopPropagation();
         void copyAnswer();
@@ -822,7 +860,7 @@ export function PaletteView({
       // With a selection, fall through to the native copy behavior.
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    if (shortcutMatches(event, shortcuts.save)) {
       event.preventDefault();
       event.stopPropagation();
       finishEditing();
@@ -891,7 +929,7 @@ export function PaletteView({
                 type="button"
                 className="hud-icon-button"
                 onClick={openSettings}
-                title="Settings (Ctrl+,)"
+                title={`Settings (${formatHotkey(shortcuts.settings)})`}
                 aria-label="Open settings"
                 disabled={backgroundStarting}
               >
@@ -1090,7 +1128,7 @@ export function PaletteView({
                     className="paper-action paper-action--primary"
                     onClick={finishEditing}
                     disabled={!draft.trim()}
-                    title="Save changes (Ctrl+Enter)"
+                    title={`Save changes (${formatHotkey(shortcuts.save)})`}
                   >
                     <Check size={13} strokeWidth={2.4} aria-hidden="true" />
                     Done
@@ -1111,11 +1149,10 @@ export function PaletteView({
                     className={`paper-copy${copied ? " is-success" : ""}${copyFailed ? " is-error" : ""}`}
                     onClick={() => void copyAnswer()}
                     disabled={!currentCopyText.trim()}
-                    title="Copy answer (Ctrl+Enter)"
+                    title={`Copy answer (${formatHotkey(shortcuts.copy)})`}
                     aria-label={
                       copied ? "Answer copied" : copyFailed ? "Copy failed" : "Copy answer"
                     }
-                    aria-keyshortcuts="Control+Enter"
                   >
                     <span className="paper-copy__icon" aria-hidden="true">
                       {copied ? (
@@ -1188,9 +1225,7 @@ export function PaletteView({
                     Aa
                   </span>
                   <span>
-                    <kbd className="paper-kbd">Ctrl</kbd>
-                    <span className="plus">+</span>
-                    <kbd className="paper-kbd">Enter</kbd> to save
+                    <ShortcutKeys hotkey={shortcuts.save} /> to save
                   </span>
                   <span className="dot">·</span>
                   <span>
@@ -1198,9 +1233,7 @@ export function PaletteView({
                   </span>
                   <span className="dot">·</span>
                   <span>
-                    <kbd className="paper-kbd">Ctrl</kbd>
-                    <span className="plus">+</span>
-                    <kbd className="paper-kbd">C</kbd> copies all
+                    <ShortcutKeys hotkey={shortcuts.copy} /> copies all
                   </span>
                 </div>
               ) : (
@@ -1212,9 +1245,7 @@ export function PaletteView({
                     <span>Click the answer to edit</span>
                     <span className="dot">·</span>
                     <span>
-                      <kbd className="paper-kbd">Ctrl</kbd>
-                      <span className="plus">+</span>
-                      <kbd className="paper-kbd">E</kbd>
+                      <ShortcutKeys hotkey={shortcuts.edit} />
                     </span>
                   </div>
                   <div className="paper-foot__actions">

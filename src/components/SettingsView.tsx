@@ -37,15 +37,16 @@ import {
 import { bridge, copyTextToClipboard } from "../lib/bridge";
 import { extractErrorMessage } from "../lib/errors";
 import { filterHistory, formatHistoryDate } from "../lib/history";
+import { formatHotkey, shortcutSignature } from "../lib/hotkey";
 import { keyPlaceholder, settingsEqual, withProvider } from "../lib/settings";
 import {
-  DEFAULT_HOTKEY,
   DEFAULT_SYSTEM_PROMPT,
   EVENT_AUTOSTART_CHANGED,
   MAX_HISTORY_ENTRIES,
   MAX_SYSTEM_PROMPT_CHARS,
   PROVIDERS,
   providerMeta,
+  SHORTCUT_DEFINITIONS,
   usageProviderName,
   type AutostartChanged,
   type Effort,
@@ -53,6 +54,7 @@ import {
   type Provider,
   type Settings,
   type SettingsInfo,
+  type ShortcutSettingKey,
   type Theme,
   type TokenUsageSummary,
   type Verbosity,
@@ -214,13 +216,17 @@ export function SettingsView() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollLockRef = useRef(0);
-  const recordingRef = useRef(false);
+  const activeRecordingRef = useRef<ShortcutSettingKey | null>(null);
   const savedTimerRef = useRef<number | null>(null);
   const copyHistoryTimerRef = useRef<number | null>(null);
 
-  const handleRecordingChange = useCallback((recording: boolean) => {
-    recordingRef.current = recording;
-  }, []);
+  const handleRecordingChange = useCallback(
+    (key: ShortcutSettingKey, recording: boolean) => {
+      if (recording) activeRecordingRef.current = key;
+      else if (activeRecordingRef.current === key) activeRecordingRef.current = null;
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -297,7 +303,7 @@ export function SettingsView() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key !== "Escape" || event.repeat) return;
-      if (recordingRef.current) return;
+      if (activeRecordingRef.current) return;
       event.preventDefault();
       void bridge.invoke("hide_window").catch(() => {});
     };
@@ -348,6 +354,21 @@ export function SettingsView() {
     setSaveError(null);
     clearSavedNotice();
   };
+
+  const validateShortcut = useCallback(
+    (key: ShortcutSettingKey, candidate: string): string | null => {
+      if (!form) return null;
+      const signature = shortcutSignature(candidate);
+      const conflict = SHORTCUT_DEFINITIONS.find(
+        (definition) =>
+          definition.key !== key && shortcutSignature(form[definition.key]) === signature,
+      );
+      return conflict
+        ? `${conflict.label} already uses ${formatHotkey(candidate)}. Choose a different shortcut.`
+        : null;
+    },
+    [form],
+  );
 
   const selectProvider = (provider: Provider) => {
     if (!form || form.provider === provider) return;
@@ -744,7 +765,7 @@ export function SettingsView() {
                   aria-current={activeSection === "shortcut" ? "true" : undefined}
                 >
                   <Keyboard size={17} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Shortcut &amp; startup</span>
+                  <span>Shortcuts &amp; startup</span>
                 </button>
               </nav>
 
@@ -1820,54 +1841,65 @@ export function SettingsView() {
                     )}
                   </section>
 
-                  {/* ------------------------------------------------------- Shortcut & startup */}
+                  {/* ------------------------------------------------------- Shortcuts & startup */}
                   <section id="shortcut" className="settings-section" aria-labelledby="shortcut-heading">
                     <div className="section-heading">
-                      <h2 id="shortcut-heading">Shortcut &amp; startup</h2>
-                      <p>Decide how Wiri appears when you need it.</p>
+                      <h2 id="shortcut-heading">Shortcuts &amp; startup</h2>
+                      <p>Change Wiri's shortcuts and choose how it starts.</p>
                     </div>
 
                     <div className="well">
-                      <div className="well-row well-row--top">
-                        <div className="well-row__text">
-                          <span className="field-label" id="hotkey-label">
-                            Global shortcut
-                            {form.hotkey !== info.settings.hotkey && (
-                              <span className="pending-chip">Save to apply</span>
-                            )}
-                          </span>
-                          <p className="field-hint">
-                            Summons Wiri from any app. Press it again or Esc to hide the palette.
-                          </p>
-                          {info.hotkeyError && form.hotkey === info.settings.hotkey && (
-                            <div className="callout callout--warn" role="alert">
-                              <TriangleAlert size={16} strokeWidth={1.9} aria-hidden="true" />
-                              <div>
-                                <strong>Current shortcut isn't active</strong>
-                                <p>{info.hotkeyError}</p>
-                              </div>
+                      {SHORTCUT_DEFINITIONS.map((shortcut) => {
+                        const changed = form[shortcut.key] !== info.settings[shortcut.key];
+                        const labelId = `shortcut-${shortcut.key}-label`;
+                        return (
+                          <div key={shortcut.key} className="well-row well-row--top shortcut-row">
+                            <div className="well-row__text">
+                              <span className="field-label" id={labelId}>
+                                {shortcut.label}
+                                {changed && <span className="pending-chip">Save to apply</span>}
+                              </span>
+                              <p className="field-hint">{shortcut.description}</p>
+                              {shortcut.key === "hotkey" &&
+                                info.hotkeyError &&
+                                form.hotkey === info.settings.hotkey && (
+                                  <div className="callout callout--warn" role="alert">
+                                    <TriangleAlert size={16} strokeWidth={1.9} aria-hidden="true" />
+                                    <div>
+                                      <strong>Current shortcut isn't active</strong>
+                                      <p>{info.hotkeyError}</p>
+                                    </div>
+                                  </div>
+                                )}
                             </div>
-                          )}
-                        </div>
-                        <div className="well-row__control">
-                          <HotkeyRecorder
-                            value={form.hotkey}
-                            onChange={(hotkey) => updateForm("hotkey", hotkey)}
-                            onRecordingChange={handleRecordingChange}
-                          />
-                          {form.hotkey !== DEFAULT_HOTKEY && (
-                            <button
-                              type="button"
-                              className="link-button hotkey-reset"
-                              onClick={() => updateForm("hotkey", DEFAULT_HOTKEY)}
-                            >
-                              Reset to default ({DEFAULT_HOTKEY.replace(/\+/g, " + ")})
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                            <div className="well-row__control">
+                              <HotkeyRecorder
+                                value={form[shortcut.key]}
+                                label={shortcut.label}
+                                allowPunctuation={shortcut.allowPunctuation}
+                                validate={(hotkey) => validateShortcut(shortcut.key, hotkey)}
+                                onChange={(hotkey) => updateForm(shortcut.key, hotkey)}
+                                onRecordingChange={(recording) =>
+                                  handleRecordingChange(shortcut.key, recording)
+                                }
+                              />
+                              {form[shortcut.key] !== shortcut.defaultValue && (
+                                <button
+                                  type="button"
+                                  className="link-button hotkey-reset"
+                                  onClick={() =>
+                                    updateForm(shortcut.key, shortcut.defaultValue)
+                                  }
+                                >
+                                  Reset to default ({formatHotkey(shortcut.defaultValue)})
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
 
-                      <div className="well-row">
+                      <div className="well-row shortcut-row">
                         <div className="well-row__text">
                           <span className="field-label" id="autostart-label">
                             Start with Windows

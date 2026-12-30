@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { captureHotkey, formatHotkey, hotkeyTokens, isCopyShortcut, keyFromCode } from "./hotkey";
+import {
+  captureHotkey,
+  formatHotkey,
+  hotkeyTokens,
+  isCopyShortcut,
+  keyFromCode,
+  shortcutMatches,
+  shortcutSignature,
+} from "./hotkey";
 
 function keyEvent(code: string, key: string, modifiers: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}) {
   return {
@@ -33,6 +41,12 @@ describe("keyFromCode", () => {
     expect(keyFromCode("Semicolon")).toBeNull();
     expect(keyFromCode("NumpadEnter")).toBeNull();
     expect(keyFromCode("KeyAB")).toBeNull();
+  });
+
+  it("maps punctuation only when allowed", () => {
+    expect(keyFromCode("Comma", true)).toBe(",");
+    expect(keyFromCode("Slash", true)).toBe("/");
+    expect(keyFromCode("Comma")).toBeNull();
   });
 });
 
@@ -89,6 +103,17 @@ describe("captureHotkey", () => {
       hotkey: "Ctrl+Up",
     });
   });
+
+  it("captures punctuation for in-app shortcuts when enabled", () => {
+    expect(captureHotkey(keyEvent("Comma", ",", { ctrlKey: true }), { allowPunctuation: true })).toEqual({
+      ok: true,
+      hotkey: "Ctrl+,",
+    });
+    expect(captureHotkey(keyEvent("Comma", ",", { ctrlKey: true }))).toEqual({
+      ok: false,
+      reason: "unsupported",
+    });
+  });
 });
 
 describe("display helpers", () => {
@@ -98,6 +123,24 @@ describe("display helpers", () => {
     expect(hotkeyTokens("Ctrl+F2")).toEqual(["Ctrl", "F2"]);
     expect(formatHotkey("Ctrl+Shift+Space")).toBe("Ctrl + Shift + Space");
     expect(formatHotkey("Ctrl+Up")).toBe("Ctrl + ↑");
+  });
+});
+
+describe("shortcutMatches", () => {
+  it("matches modifier combinations and rejects extra modifiers", () => {
+    expect(shortcutMatches(keyEvent("KeyC", "c", { ctrlKey: true }), "Ctrl+C")).toBe(true);
+    expect(shortcutMatches(keyEvent("KeyC", "c", { metaKey: true }), "Ctrl+C")).toBe(true);
+    expect(shortcutMatches(keyEvent("KeyC", "c", { ctrlKey: true, shiftKey: true }), "Ctrl+C")).toBe(false);
+    expect(shortcutMatches(keyEvent("KeyC", "c", { ctrlKey: true, altKey: true }), "Ctrl+C")).toBe(false);
+    expect(shortcutMatches(keyEvent("KeyE", "e", { ctrlKey: true }), "Ctrl+E")).toBe(true);
+    expect(shortcutMatches(keyEvent("Enter", "Enter", { shiftKey: true }), "Shift+Enter")).toBe(true);
+    expect(shortcutMatches(keyEvent("Enter", "Enter"), "Shift+Enter")).toBe(false);
+  });
+
+  it("matches punctuation keys and normalizes signatures", () => {
+    expect(shortcutMatches(keyEvent("Comma", ",", { ctrlKey: true }), "Ctrl+,")).toBe(true);
+    expect(shortcutMatches(keyEvent("Slash", "/", { ctrlKey: true }), "Ctrl+/")).toBe(true);
+    expect(shortcutSignature("Ctrl+Shift+C")).toBe("ctrl+shift+c");
   });
 });
 

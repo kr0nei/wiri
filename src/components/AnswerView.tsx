@@ -20,11 +20,18 @@ import {
 
 import { bridge, copyTextToClipboard } from "../lib/bridge";
 import { extractErrorMessage } from "../lib/errors";
-import { isCopyShortcut } from "../lib/hotkey";
+import { formatHotkey, shortcutMatches } from "../lib/hotkey";
 import { normalizeAnswer } from "../lib/markdown";
-import type { HistoryEntry } from "../lib/types";
+import {
+  appShortcutsFromSettings,
+  DEFAULT_APP_SHORTCUTS,
+  type AppShortcuts,
+  type HistoryEntry,
+  type SettingsInfo,
+} from "../lib/types";
 import { MarkdownView } from "./MarkdownView";
 import { ModelNote } from "./ModelNote";
+import { ShortcutKeys } from "./ShortcutKeys";
 import { WiriMark } from "./WiriMark";
 
 interface AnswerViewProps {
@@ -64,6 +71,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [shortcuts, setShortcuts] = useState<AppShortcuts>(DEFAULT_APP_SHORTCUTS);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -86,6 +94,22 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
       window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = null;
     }
+  }, []);
+
+  // Shortcut changes apply as soon as this view opens or is reopened.
+  useEffect(() => {
+    let disposed = false;
+    bridge
+      .invoke<SettingsInfo>("get_settings")
+      .then((info) => {
+        if (!disposed) setShortcuts(appShortcutsFromSettings(info.settings));
+      })
+      .catch(() => {
+        // Fall back to the default shortcuts if settings can't be read.
+      });
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -268,8 +292,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
     }
   }, [busy, entry.query]);
 
-  // Window shortcuts: Esc cancels editing first, then hides; Ctrl+, opens Settings; Ctrl/Cmd+C
-  // copies the answer when nothing is selected; Ctrl/Cmd+E starts editing.
+  // Window shortcuts: Esc cancels editing first, then hides; Settings/Copy/Edit come from Settings.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -283,7 +306,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
         return;
       }
 
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key === ",") {
+      if (shortcutMatches(event, shortcuts.settings)) {
         event.preventDefault();
         openSettings();
         return;
@@ -295,7 +318,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
       const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
 
-      if (isCopyShortcut(event)) {
+      if (shortcutMatches(event, shortcuts.copy)) {
         const selection = window.getSelection()?.toString() ?? "";
         if (selection.trim().length > 0) return;
         event.preventDefault();
@@ -303,18 +326,22 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
         return;
       }
 
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        (event.key.toLowerCase() === "e" || event.code === "KeyE")
-      ) {
+      if (shortcutMatches(event, shortcuts.edit)) {
         event.preventDefault();
         beginEditing(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editing, cancelEditing, hideWindow, openSettings, copyAnswer, beginEditing]);
+  }, [
+    editing,
+    shortcuts,
+    cancelEditing,
+    hideWindow,
+    openSettings,
+    copyAnswer,
+    beginEditing,
+  ]);
 
   const startDrag = (event: ReactMouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
@@ -343,7 +370,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
       cancelEditing();
       return;
     }
-    if (isCopyShortcut(event)) {
+    if (shortcutMatches(event, shortcuts.copy)) {
       const element = event.currentTarget;
       if (element.selectionStart === element.selectionEnd) {
         event.preventDefault();
@@ -352,7 +379,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
       }
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    if (shortcutMatches(event, shortcuts.save)) {
       event.preventDefault();
       event.stopPropagation();
       finishEditing();
@@ -406,7 +433,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
               className={`paper-copy${copied ? " is-success" : ""}${copyFailed ? " is-error" : ""}`}
               onClick={() => void copyAnswer()}
               disabled={!copyText.trim()}
-              title="Copy answer (Ctrl+Enter)"
+              title={`Copy answer (${formatHotkey(shortcuts.copy)})`}
               aria-label={copied ? "Answer copied" : copyFailed ? "Copy failed" : "Copy answer"}
             >
               <span className="paper-copy__icon" aria-hidden="true">
@@ -425,7 +452,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
                   className="paper-action paper-action--primary"
                   onClick={finishEditing}
                   disabled={!draft.trim()}
-                  title="Save changes (Ctrl+Enter)"
+                  title={`Save changes (${formatHotkey(shortcuts.save)})`}
                 >
                   <Check size={13} strokeWidth={2.4} aria-hidden="true" />
                   Done
@@ -503,9 +530,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
                 Aa
               </span>
               <span>
-                <kbd className="paper-kbd">Ctrl</kbd>
-                <span className="plus">+</span>
-                <kbd className="paper-kbd">Enter</kbd> to save
+                <ShortcutKeys hotkey={shortcuts.save} /> to save
               </span>
               <span className="dot">·</span>
               <span>
@@ -513,9 +538,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
               </span>
               <span className="dot">·</span>
               <span>
-                <kbd className="paper-kbd">Ctrl</kbd>
-                <span className="plus">+</span>
-                <kbd className="paper-kbd">C</kbd> copies all
+                <ShortcutKeys hotkey={shortcuts.copy} /> copies all
               </span>
             </div>
           ) : (
@@ -527,9 +550,7 @@ export function AnswerView({ entry, onContinue }: AnswerViewProps) {
                 <span>Click the answer to edit</span>
                 <span className="dot">·</span>
                 <span>
-                  <kbd className="paper-kbd">Ctrl</kbd>
-                  <span className="plus">+</span>
-                  <kbd className="paper-kbd">E</kbd>
+                  <ShortcutKeys hotkey={shortcuts.edit} />
                 </span>
               </div>
               <div className="paper-foot__actions">

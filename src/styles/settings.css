@@ -1768,6 +1768,14 @@
   font-size: 12px;
 }
 
+.shortcut-row {
+  padding: 14px 20px;
+}
+
+.shortcut-row .well-row__text {
+  gap: 3px;
+}
+
 /* ---- Ink toggle ------------------------------------------------------------ */
 
 .switch {

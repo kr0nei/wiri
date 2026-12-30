@@ -19,6 +19,11 @@ export function settingsEqual(a: Settings, b: Settings): boolean {
     Math.abs(a.temperature - b.temperature) < 1e-6 &&
     a.theme === b.theme &&
     a.hotkey === b.hotkey &&
+    a.copyShortcut === b.copyShortcut &&
+    a.editShortcut === b.editShortcut &&
+    a.saveShortcut === b.saveShortcut &&
+    a.settingsShortcut === b.settingsShortcut &&
+    a.newlineShortcut === b.newlineShortcut &&
     a.launchAtLogin === b.launchAtLogin
   );
 }

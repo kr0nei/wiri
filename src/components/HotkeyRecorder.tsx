@@ -2,11 +2,18 @@ import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent 
 
 import { captureHotkey, formatHotkey, hotkeyTokens } from "../lib/hotkey";
 
+
 interface HotkeyRecorderProps {
   value: string;
   onChange: (hotkey: string) => void;
   disabled?: boolean;
   onRecordingChange?: (recording: boolean) => void;
+  /** Name used in screen-reader descriptions. */
+  label?: string;
+  /** Let in-app shortcuts use punctuation keys such as Ctrl+, */
+  allowPunctuation?: boolean;
+  /** Returns a user-facing error when a recorded combination should be rejected. */
+  validate?: (hotkey: string) => string | null;
 }
 
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "OS", "AltGraph", "Super"]);
@@ -27,6 +34,9 @@ export function HotkeyRecorder({
   onChange,
   disabled = false,
   onRecordingChange,
+  label = "shortcut",
+  allowPunctuation = false,
+  validate,
 }: HotkeyRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -95,16 +105,25 @@ export function HotkeyRecorder({
       return;
     }
 
-    const result = captureHotkey({
-      code: event.code,
-      key: event.key,
-      ctrlKey: event.ctrlKey,
-      altKey: event.altKey,
-      shiftKey: event.shiftKey,
-      metaKey: event.metaKey,
-    });
+    const result = captureHotkey(
+      {
+        code: event.code,
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        metaKey: event.metaKey,
+      },
+      { allowPunctuation },
+    );
 
     if (result.ok) {
+      const validationError = validate?.(result.hotkey) ?? null;
+      if (validationError) {
+        setHint(validationError);
+        setPreview(null);
+        return;
+      }
       onChange(result.hotkey);
       setRecordingState(false);
       setHint(null);
@@ -147,8 +166,8 @@ export function HotkeyRecorder({
         aria-pressed={recording}
         aria-label={
           recording
-            ? "Recording shortcut. Press modifiers and a key, or Escape to cancel."
-            : `Current shortcut ${formatHotkey(value)}. Activate to record a new shortcut.`
+            ? `Recording ${label}. Press modifiers and a key, or Escape to cancel.`
+            : `Current ${label} ${formatHotkey(value)}. Activate to record a new shortcut.`
         }
       >
         {recording ? (

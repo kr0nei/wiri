@@ -18,7 +18,102 @@ export interface Settings {
   temperature: number;
   theme: Theme;
   hotkey: string;
+  copyShortcut: string;
+  editShortcut: string;
+  saveShortcut: string;
+  settingsShortcut: string;
+  newlineShortcut: string;
   launchAtLogin: boolean;
+}
+
+export interface AppShortcuts {
+  copy: string;
+  edit: string;
+  save: string;
+  settings: string;
+  newline: string;
+}
+
+export type ShortcutSettingKey =
+  | "hotkey"
+  | "copyShortcut"
+  | "editShortcut"
+  | "saveShortcut"
+  | "settingsShortcut"
+  | "newlineShortcut";
+
+export interface ShortcutDefinition {
+  key: ShortcutSettingKey;
+  label: string;
+  description: string;
+  defaultValue: string;
+  allowPunctuation?: boolean;
+}
+
+export const DEFAULT_HOTKEY = "Ctrl+Shift+Space";
+export const DEFAULT_COPY_SHORTCUT = "Ctrl+C";
+export const DEFAULT_EDIT_SHORTCUT = "Ctrl+E";
+export const DEFAULT_SAVE_SHORTCUT = "Ctrl+Enter";
+export const DEFAULT_SETTINGS_SHORTCUT = "Ctrl+,";
+export const DEFAULT_NEWLINE_SHORTCUT = "Shift+Enter";
+
+export const DEFAULT_APP_SHORTCUTS: AppShortcuts = {
+  copy: DEFAULT_COPY_SHORTCUT,
+  edit: DEFAULT_EDIT_SHORTCUT,
+  save: DEFAULT_SAVE_SHORTCUT,
+  settings: DEFAULT_SETTINGS_SHORTCUT,
+  newline: DEFAULT_NEWLINE_SHORTCUT,
+};
+
+export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
+  {
+    key: "hotkey",
+    label: "Global shortcut",
+    description: "Show or hide Wiri from any app.",
+    defaultValue: DEFAULT_HOTKEY,
+  },
+  {
+    key: "settingsShortcut",
+    label: "Open settings",
+    description: "Open Settings from the palette or answer card.",
+    defaultValue: DEFAULT_SETTINGS_SHORTCUT,
+    allowPunctuation: true,
+  },
+  {
+    key: "copyShortcut",
+    label: "Copy answer",
+    description: "Copy the answer when no text is selected.",
+    defaultValue: DEFAULT_COPY_SHORTCUT,
+  },
+  {
+    key: "editShortcut",
+    label: "Edit answer",
+    description: "Edit the displayed answer in place.",
+    defaultValue: DEFAULT_EDIT_SHORTCUT,
+  },
+  {
+    key: "saveShortcut",
+    label: "Save edited answer",
+    description: "Save changes while editing an answer.",
+    defaultValue: DEFAULT_SAVE_SHORTCUT,
+  },
+  {
+    key: "newlineShortcut",
+    label: "New line in question",
+    description: "Add a new line without sending the question.",
+    defaultValue: DEFAULT_NEWLINE_SHORTCUT,
+    allowPunctuation: true,
+  },
+];
+
+export function appShortcutsFromSettings(settings: Settings): AppShortcuts {
+  return {
+    copy: settings.copyShortcut?.trim() || DEFAULT_COPY_SHORTCUT,
+    edit: settings.editShortcut?.trim() || DEFAULT_EDIT_SHORTCUT,
+    save: settings.saveShortcut?.trim() || DEFAULT_SAVE_SHORTCUT,
+    settings: settings.settingsShortcut?.trim() || DEFAULT_SETTINGS_SHORTCUT,
+    newline: settings.newlineShortcut?.trim() || DEFAULT_NEWLINE_SHORTCUT,
+  };
 }
 
 export interface KeysConfigured {
@@ -135,7 +230,6 @@ export const EVENT_WINDOW_HIDDEN = "window-hidden";
 export const EVENT_AUTOSTART_CHANGED = "autostart-changed";
 export const EVENT_THEME_CHANGED = "theme-changed";
 
-export const DEFAULT_HOTKEY = "Ctrl+Shift+Space";
 export const DEFAULT_SYSTEM_PROMPT =
   "You are Wiri, a thoughtful desktop assistant. Answer directly and helpfully.";
 export const MAX_PROMPT_CHARS = 12_000;

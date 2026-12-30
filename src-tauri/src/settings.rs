@@ -9,6 +9,11 @@ use crate::hotkey;
 
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
+pub const DEFAULT_COPY_SHORTCUT: &str = "Ctrl+C";
+pub const DEFAULT_EDIT_SHORTCUT: &str = "Ctrl+E";
+pub const DEFAULT_SAVE_SHORTCUT: &str = "Ctrl+Enter";
+pub const DEFAULT_SETTINGS_SHORTCUT: &str = "Ctrl+,";
+pub const DEFAULT_NEWLINE_SHORTCUT: &str = "Shift+Enter";
 pub const DEFAULT_SYSTEM_PROMPT: &str =
     "You are Wiri, a thoughtful desktop assistant. Answer directly and helpfully.";
 pub const DEFAULT_TEMPERATURE: f32 = 0.4;
@@ -130,6 +135,12 @@ pub struct Settings {
     pub temperature: f32,
     pub theme: Theme,
     pub hotkey: String,
+    /// In-app shortcuts (editable in Settings → Shortcuts & startup).
+    pub copy_shortcut: String,
+    pub edit_shortcut: String,
+    pub save_shortcut: String,
+    pub settings_shortcut: String,
+    pub newline_shortcut: String,
     pub launch_at_login: bool,
 }
 
@@ -148,6 +159,11 @@ impl Default for Settings {
             temperature: DEFAULT_TEMPERATURE,
             theme: Theme::Light,
             hotkey: DEFAULT_HOTKEY.to_string(),
+            copy_shortcut: DEFAULT_COPY_SHORTCUT.to_string(),
+            edit_shortcut: DEFAULT_EDIT_SHORTCUT.to_string(),
+            save_shortcut: DEFAULT_SAVE_SHORTCUT.to_string(),
+            settings_shortcut: DEFAULT_SETTINGS_SHORTCUT.to_string(),
+            newline_shortcut: DEFAULT_NEWLINE_SHORTCUT.to_string(),
             launch_at_login: false,
         }
     }
@@ -227,6 +243,29 @@ impl Settings {
         }
 
         next.hotkey = hotkey::normalize_hotkey(&next.hotkey)?;
+        next.copy_shortcut = hotkey::normalize_hotkey(&next.copy_shortcut)?;
+        next.edit_shortcut = hotkey::normalize_hotkey(&next.edit_shortcut)?;
+        next.save_shortcut = hotkey::normalize_hotkey(&next.save_shortcut)?;
+        next.settings_shortcut = hotkey::normalize_hotkey(&next.settings_shortcut)?;
+        next.newline_shortcut = hotkey::normalize_hotkey(&next.newline_shortcut)?;
+
+        let shortcuts = [
+            ("Global shortcut", next.hotkey.as_str()),
+            ("Open settings", next.settings_shortcut.as_str()),
+            ("Copy answer", next.copy_shortcut.as_str()),
+            ("Edit answer", next.edit_shortcut.as_str()),
+            ("Save edited answer", next.save_shortcut.as_str()),
+            ("New line in question", next.newline_shortcut.as_str()),
+        ];
+        for (index, (first_label, first)) in shortcuts.iter().enumerate() {
+            for (second_label, second) in shortcuts.iter().skip(index + 1) {
+                if first.eq_ignore_ascii_case(second) {
+                    return Err(format!(
+                        "{first_label} and {second_label} can't use the same shortcut. Choose a different combination."
+                    ));
+                }
+            }
+        }
         Ok(next)
     }
 
@@ -333,6 +372,11 @@ mod tests {
         assert!(json.contains("\"backgroundAnswers\": false"));
         assert!(json.contains("\"useOpencode\": true"));
         assert!(json.contains("\"opencodeModel\": \"\""));
+        assert!(json.contains("\"copyShortcut\": \"Ctrl+C\""));
+        assert!(json.contains("\"editShortcut\": \"Ctrl+E\""));
+        assert!(json.contains("\"saveShortcut\": \"Ctrl+Enter\""));
+        assert!(json.contains("\"settingsShortcut\": \"Ctrl+,\""));
+        assert!(json.contains("\"newlineShortcut\": \"Shift+Enter\""));
         assert_eq!(Settings::from_json_str(&json).unwrap(), defaults);
 
         let bg = Settings::from_json_str(r#"{"backgroundAnswers":true}"#).unwrap();
@@ -340,6 +384,32 @@ mod tests {
         let legacy = Settings::from_json_str(r#"{"model":"gpt-4.1-mini"}"#).unwrap();
         assert!(legacy.use_opencode);
         assert!(legacy.opencode_model.is_empty());
+        assert_eq!(legacy.copy_shortcut, DEFAULT_COPY_SHORTCUT);
+        assert_eq!(legacy.newline_shortcut, DEFAULT_NEWLINE_SHORTCUT);
+    }
+
+    #[test]
+    fn in_app_shortcuts_validate_and_reject_conflicts() {
+        let parsed = Settings::from_json_str(
+            r#"{"copyShortcut":"ctrl+shift+c","settingsShortcut":"control+comma","newlineShortcut":"alt+enter"}"#,
+        )
+        .unwrap();
+        let normalized = parsed.validate().unwrap();
+        assert_eq!(normalized.copy_shortcut, "Ctrl+Shift+C");
+        assert_eq!(normalized.settings_shortcut, "Ctrl+,");
+        assert_eq!(normalized.newline_shortcut, "Alt+Enter");
+
+        let duplicate = Settings {
+            copy_shortcut: "Ctrl+E".into(),
+            ..Settings::default()
+        };
+        assert!(duplicate.validate().is_err());
+
+        let invalid = Settings {
+            save_shortcut: "Enter".into(),
+            ..Settings::default()
+        };
+        assert!(invalid.validate().is_err());
     }
 
     #[test]
@@ -433,6 +503,8 @@ mod tests {
         assert!(!parsed.background_answers);
         assert!(parsed.use_opencode);
         assert!(parsed.opencode_model.is_empty());
+        assert_eq!(parsed.copy_shortcut, DEFAULT_COPY_SHORTCUT);
+        assert_eq!(parsed.settings_shortcut, DEFAULT_SETTINGS_SHORTCUT);
     }
 
     #[test]

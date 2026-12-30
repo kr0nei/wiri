@@ -62,6 +62,11 @@ let settings: Settings = {
   temperature: 0.4,
   theme: "light",
   hotkey: "Ctrl+Shift+Space",
+  copyShortcut: "Ctrl+C",
+  editShortcut: "Ctrl+E",
+  saveShortcut: "Ctrl+Enter",
+  settingsShortcut: "Ctrl+,",
+  newlineShortcut: "Shift+Enter",
   launchAtLogin: false,
 };
 
@@ -137,7 +142,7 @@ function info(): SettingsInfo {
     opencode: { ...opencodeInfo },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.7.0",
+    version: "0.8.0",
   };
 }
 

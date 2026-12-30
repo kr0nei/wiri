@@ -150,6 +150,17 @@ fn normalize_key(token: &str) -> Result<String, String> {
         "DOWN" | "ARROWDOWN" => Some("Down"),
         "LEFT" | "ARROWLEFT" => Some("Left"),
         "RIGHT" | "ARROWRIGHT" => Some("Right"),
+        "," | "COMMA" => Some(","),
+        "." | "PERIOD" => Some("."),
+        "/" | "SLASH" => Some("/"),
+        ";" | "SEMICOLON" => Some(";"),
+        "'" | "QUOTE" => Some("'"),
+        "[" | "BRACKETLEFT" => Some("["),
+        "]" | "BRACKETRIGHT" => Some("]"),
+        "\\" | "BACKSLASH" => Some("\\"),
+        "-" | "MINUS" => Some("-"),
+        "=" | "EQUAL" => Some("="),
+        "`" | "BACKQUOTE" => Some("`"),
         _ => None,
     };
     if let Some(name) = named {
@@ -257,6 +268,11 @@ mod tests {
         assert_eq!(normalize_hotkey(" option + k ").unwrap(), "Alt+K");
         assert_eq!(normalize_hotkey("Alt+Shift+K").unwrap(), "Alt+Shift+K");
         assert_eq!(normalize_hotkey("win+ctrl+f2").unwrap(), "Ctrl+Super+F2");
+        assert_eq!(normalize_hotkey("ctrl+,").unwrap(), "Ctrl+,");
+        assert_eq!(
+            normalize_hotkey("alt+shift+enter").unwrap(),
+            "Alt+Shift+Enter"
+        );
     }
 
     #[test]

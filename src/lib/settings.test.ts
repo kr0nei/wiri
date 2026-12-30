@@ -16,6 +16,11 @@ const base: Settings = {
   temperature: 0.4,
   theme: "light",
   hotkey: "Ctrl+Shift+Space",
+  copyShortcut: "Ctrl+C",
+  editShortcut: "Ctrl+E",
+  saveShortcut: "Ctrl+Enter",
+  settingsShortcut: "Ctrl+,",
+  newlineShortcut: "Shift+Enter",
   launchAtLogin: false,
 };
 
@@ -46,6 +51,11 @@ describe("settingsEqual", () => {
       { temperature: 0.5 },
       { theme: "dark" },
       { hotkey: "Ctrl+Shift+K" },
+      { copyShortcut: "Ctrl+Shift+C" },
+      { editShortcut: "Ctrl+Shift+E" },
+      { saveShortcut: "Ctrl+S" },
+      { settingsShortcut: "Ctrl+O" },
+      { newlineShortcut: "Alt+Enter" },
       { launchAtLogin: true },
     ];
     for (const change of changes) {
