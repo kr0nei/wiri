@@ -34,8 +34,8 @@ npm run tauri build               # release app + NSIS and MSI installers
 
 Outputs:
 
-- `src-tauri/target/release/bundle/nsis/Wiri_0.8.0_x64-setup.exe` (per-user installer)
-- `src-tauri/target/release/bundle/msi/Wiri_0.8.0_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Wiri_0.8.1_x64-setup.exe` (per-user installer)
+- `src-tauri/target/release/bundle/msi/Wiri_0.8.1_x64_en-US.msi`
 - `src-tauri/target/release/wiri.exe` (standalone)
 
 Tagged `v*` releases publish the setup exe, MSI, and standalone `wiri.exe` on GitHub Releases.

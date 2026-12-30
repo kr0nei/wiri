@@ -770,18 +770,6 @@ export function SettingsView() {
               </nav>
 
               <div className="aside-bottom">
-                <div className="aside-note">
-                  <span className="aside-note__eyebrow">
-                    <span className="aside-note__dot" aria-hidden="true" />
-                    Wiri for Windows
-                  </span>
-                  <p className="aside-note__quote">
-                    Ask, <em>don't hunt.</em>
-                  </p>
-                  <p className="aside-note__copy">
-                    One shortcut, a calm answer, and straight back to what you were doing.
-                  </p>
-                </div>
                 <button type="button" className="back-button" onClick={backToPalette}>
                   <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
                   Back to Wiri

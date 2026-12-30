@@ -142,7 +142,7 @@ function info(): SettingsInfo {
     opencode: { ...opencodeInfo },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.8.0",
+    version: "0.8.1",
   };
 }
 
