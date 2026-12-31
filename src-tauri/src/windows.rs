@@ -22,6 +22,8 @@ const PALETTE_WIDTH: f64 = 720.0;
 pub const PALETTE_INITIAL_HEIGHT: f64 = 112.0;
 /// Initial height for a reopened answer; the frontend reports the real measured height right away.
 const ANSWER_INITIAL_HEIGHT: f64 = 460.0;
+/// Initial height for a history chat session; the frontend reports the real measured height.
+const CHAT_INITIAL_HEIGHT: f64 = 620.0;
 const PALETTE_MIN_HEIGHT: f64 = 96.0;
 const PALETTE_MAX_HEIGHT: f64 = 840.0;
 
@@ -228,6 +230,27 @@ pub fn open_answer(app: &AppHandle, history_id: Option<&str>) {
 
     bring_to_front(&window, app, true);
     let _ = app.emit(EVENT_SHOW_ANSWER, entry);
+}
+
+/// Opens the compact palette-sized window for a history chat session. Answer mode keeps it open
+/// on focus loss, matching the answer card.
+pub fn open_chat(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        eprintln!("[wiri] main window is missing");
+        return;
+    };
+    let state = app.state::<AppState>();
+    state.set_mode(ViewMode::Answer);
+    let anchor = active_anchor(&window);
+    state.set_anchor(Some(anchor));
+
+    let _ = window.set_resizable(false);
+    let _ = window.set_min_size(None::<LogicalSize<f64>>);
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_skip_taskbar(true);
+    apply_palette_frame(&window, anchor, CHAT_INITIAL_HEIGHT);
+
+    bring_to_front(&window, app, true);
 }
 
 /// Called by the frontend whenever the card's measured height changes.

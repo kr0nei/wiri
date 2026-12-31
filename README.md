@@ -12,7 +12,7 @@ API keys stay in **Windows Credential Manager**. Settings, history, and token us
 - **Background answers (optional)** — turn on **Settings → Answers → Background answers** to close the palette immediately after `Enter`. Rust finishes the request and sends a Windows notification ("Wiri · Answer ready" or "Wiri · Couldn't answer"); clicking the answer notification reopens that answer card.
 - **Answer card** — Markdown rendering, Copy, Regenerate / Ask again, in-place Edit (Done/Cancel updates history), Ask another, and an explicit rightmost **X**. The model that generated the answer appears at the bottom of the card and is saved with reopened answers. Generating and displayed answers ignore outside clicks/window blur — close with **X**, `Esc`, the hotkey, or the tray toggle.
 - **Continue conversation** — **Continue conversation** sits beside **Ask another** on every answer card. It returns to the input with a context chip showing the previous question and sends prior turns (up to 8 turns / 24k chars) as conversation context. Follow-ups stay linked in history; **Ask another**, closing the palette, or the chip's X starts a fresh session.
-- **History in Settings** — completed query/answer pairs are saved newest-first (up to 100) in `%APPDATA%\com.wiri.app\history.json`. Expand an entry for full Markdown, search questions/answers, copy, delete, or clear all.
+- **History as chat sessions** — completed turns are saved newest-first (up to 100) in `%APPDATA%\com.wiri.app\history.json` with `parentId` links. **Settings → History** groups each conversation under its initial prompt with **Continue** and **Delete** icons; **Continue** opens Wiri in a chat session with your questions, answers, and model used at the bottom of each response, and lets you keep chatting inline. Search across all turns.
 - **Token usage in Settings** — total/input/output tokens and completed requests, plus a per-provider table showing **only providers with non-zero stats**. Stored in `usage.json`; reset with inline confirmation.
 - **Model effort** — **Settings → Answers → Model effort**: `Auto` (default, sends no parameter), `Low`, `Medium`, or `High` (`reasoning_effort` for OpenAI/OpenAI-compatible, `output_config.effort` for Anthropic).
 - **OpenCode CLI (agent mode)** — when `opencode` is installed and **Settings → AI provider → Use OpenCode CLI** is on (default), Wiri runs `opencode run --agent wiri` in its own OpenCode workspace. The custom `wiri` agent can use tools and web search but denies file-edit permissions and is instructed never to change files/folders. If the CLI isn't installed, answers fall back to the provider API below. `WIRI_OPENCODE_PATH` overrides auto-detection.
@@ -34,8 +34,8 @@ npm run tauri build               # release app + NSIS and MSI installers
 
 Outputs:
 
-- `src-tauri/target/release/bundle/nsis/Wiri_0.8.1_x64-setup.exe` (per-user installer)
-- `src-tauri/target/release/bundle/msi/Wiri_0.8.1_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Wiri_0.9.0_x64-setup.exe` (per-user installer)
+- `src-tauri/target/release/bundle/msi/Wiri_0.9.0_x64_en-US.msi`
 - `src-tauri/target/release/wiri.exe` (standalone)
 
 Tagged `v*` releases publish the setup exe, MSI, and standalone `wiri.exe` on GitHub Releases.
@@ -91,9 +91,9 @@ Settings are stored in `%APPDATA%\com.wiri.app\settings.json` (atomic writes; mi
 
 ## Architecture
 
-- `src-tauri/src/` — `lib.rs` (plugins/setup), `commands.rs` (IPC + background task), `llm.rs` (providers, SSE, effort, usage, conversation messages), `opencode.rs` (CLI detection, no-edit workspace/agent, JSONL activity/event parsing, process streaming/cancel), `history.rs` (entries, parent-linked conversations, context budget), `usage.rs`, `notifications.rs` (toasts + click handler), `settings.rs`, `secrets.rs`, `hotkey.rs`, `tray.rs`, `windows.rs` (`Palette` / `Answer` / `Settings` modes), `state.rs`.
-- `src/` — `PaletteView.tsx` (inline or background input, thinking/activity window/streaming/answer/edit, Continue conversation), `AnswerView.tsx` (answer card reopened from notifications), `SettingsView.tsx` (provider, appearance, answers, history, token usage, shortcuts/startup), `MarkdownView.tsx`, `lib/`, `styles/`.
-- **Tests:** 43 Vitest frontend tests in 5 files; 76 Rust unit tests. Windows CI (`.github/workflows/build-windows.yml`) runs fmt, clippy, tests, frontend build, and NSIS/MSI bundles.
+- `src-tauri/src/` — `lib.rs` (plugins/setup), `commands.rs` (IPC + background task), `llm.rs` (providers, SSE, effort, usage, conversation messages), `opencode.rs` (CLI detection, no-edit workspace/agent, JSONL activity/event parsing, process streaming/cancel), `history.rs` (flat parent-linked turns, context budget), `usage.rs`, `notifications.rs` (toasts + click handler), `settings.rs`, `secrets.rs`, `hotkey.rs`, `tray.rs`, `windows.rs` (`Palette` / `Answer` / `Settings` modes), `state.rs`.
+- `src/` — `PaletteView.tsx` (inline or background input, thinking/activity window/streaming/answer/edit, Continue conversation), `AnswerView.tsx` (answer card reopened from notifications), `SettingsView.tsx` (provider, appearance, answers, history sessions, token usage, shortcuts/startup), `ChatView.tsx` (history chat session), `ActivityWindow.tsx`, `MarkdownView.tsx`, `lib/`, `styles/`.
+- **Tests:** 45 Vitest frontend tests in 5 files; 76 Rust unit tests. Windows CI (`.github/workflows/build-windows.yml`) runs fmt, clippy, tests, frontend build, and NSIS/MSI bundles.
 
 ## Known limitations
 

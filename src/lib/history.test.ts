@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { filterHistory, formatHistoryDate } from "./history";
+
+import {
+  filterHistory,
+  filterHistorySessions,
+  formatHistoryDate,
+  groupHistorySessions,
+} from "./history";
 import type { HistoryEntry } from "./types";
 
 const entries: HistoryEntry[] = [
@@ -42,6 +48,85 @@ describe("filterHistory", () => {
     expect(filterHistory(entries, "kubernetes")).toEqual([]);
   });
 });
+
+describe("groupHistorySessions", () => {
+  it("groups parent-linked turns into chronological sessions and titles them by the root prompt", () => {
+    const turns: HistoryEntry[] = [
+      {
+        id: "follow-up",
+        parentId: "root",
+        query: "What grind should I use?",
+        answer: "Medium grind.",
+        model: "gpt-4.1-mini",
+        createdAt: 300,
+        updatedAt: null,
+      },
+      {
+        id: "root",
+        parentId: null,
+        query: "How do I make pour-over coffee?",
+        answer: "Use a medium grind.",
+        model: "gpt-4.1-mini",
+        createdAt: 100,
+        updatedAt: null,
+      },
+      {
+        id: "other",
+        parentId: null,
+        query: "Explain HTTPS",
+        answer: "HTTPS encrypts traffic.",
+        model: null,
+        createdAt: 200,
+        updatedAt: null,
+      },
+    ];
+    const sessions = groupHistorySessions(turns);
+    assertSessions(sessions);
+  });
+
+  it("filters sessions by any turn's question or answer", () => {
+    const sessions = groupHistorySessions([
+      {
+        id: "root",
+        parentId: null,
+        query: "How do I make pour-over coffee?",
+        answer: "Use a medium grind.",
+        model: "gpt-4.1-mini",
+        createdAt: 100,
+        updatedAt: null,
+      },
+      {
+        id: "follow-up",
+        parentId: "root",
+        query: "What grind should I use?",
+        answer: "Medium grind.",
+        model: "gpt-4.1-mini",
+        createdAt: 300,
+        updatedAt: null,
+      },
+    ]);
+    expect(filterHistorySessions(sessions, "grind")).toHaveLength(1);
+    expect(filterHistorySessions(sessions, "medium grind")[0].id).toBe("root");
+    expect(filterHistorySessions(sessions, "kubernetes")).toEqual([]);
+    expect(filterHistorySessions(sessions, " ")).toBe(sessions);
+  });
+});
+
+function assertSessions(sessions: ReturnType<typeof groupHistorySessions>) {
+  expect(sessions).toHaveLength(2);
+  const coffee = sessions.find((session) => session.id === "root");
+  expect(coffee).toBeTruthy();
+  expect(coffee?.title).toBe("How do I make pour-over coffee?");
+  expect(coffee?.entries.map((entry) => entry.id)).toEqual(["root", "follow-up"]);
+  expect(coffee?.latestId).toBe("follow-up");
+  expect(coffee?.updatedAt).toBe(300);
+  expect(coffee?.model).toBe("gpt-4.1-mini");
+  const https = sessions.find((session) => session.id === "other");
+  expect(https?.entries).toHaveLength(1);
+  expect(https?.model).toBeNull();
+  // Most recently active session comes first.
+  expect(sessions[0].id).toBe("root");
+}
 
 describe("formatHistoryDate", () => {
   it("formats valid timestamps and tolerates invalid values", () => {

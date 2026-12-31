@@ -1108,9 +1108,34 @@
   color: var(--on-pine);
 }
 
+.history-icon-button--continue:hover:not(:disabled) {
+  background: var(--iris-soft);
+  color: var(--ink);
+}
+
 .history-icon-button--danger:hover:not(:disabled) {
   background: var(--wine-soft);
   color: var(--wine);
+}
+
+.history-session .history-item__row {
+  padding: 12px 10px 12px 18px;
+  gap: 12px;
+}
+
+.history-session .history-item__summary {
+  gap: 4px;
+}
+
+.history-session .history-item__meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.history-session .history-item__meta > span:not(.dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .history-icon-button:disabled {

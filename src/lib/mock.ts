@@ -142,7 +142,7 @@ function info(): SettingsInfo {
     opencode: { ...opencodeInfo },
     keyringAvailable: true,
     hotkeyError: null,
-    version: "0.8.1",
+    version: "0.9.0",
   };
 }
 
@@ -498,6 +498,8 @@ const mock: Bridge = {
       case "close_settings":
         view = "palette";
         emit(EVENT_PALETTE_SUMMON, null);
+        return respond(undefined);
+      case "open_chat_window":
         return respond(undefined);
       case "set_palette_height":
         document.documentElement.dataset.paletteHeight = String(Math.ceil(Number(args.height)));

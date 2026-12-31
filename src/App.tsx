@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { AnswerView } from "./components/AnswerView";
+import { ChatView } from "./components/ChatView";
 import { PaletteView } from "./components/PaletteView";
 import { SettingsView } from "./components/SettingsView";
 import { bridge } from "./lib/bridge";
@@ -18,18 +19,37 @@ import {
   type ViewChangedPayload,
 } from "./lib/types";
 
-type View = "loading" | "palette" | "settings" | "answer";
+type View = "loading" | "palette" | "settings" | "answer" | "chat";
 
 export default function App() {
   const [view, setView] = useState<View>("loading");
   const [theme, setTheme] = useState<Theme>("light");
   const [answerEntry, setAnswerEntry] = useState<HistoryEntry | null>(null);
+  const [chatEntries, setChatEntries] = useState<HistoryEntry[]>([]);
   const [paletteSeed, setPaletteSeed] = useState<ConversationSeed | null>(null);
   // Remounting the active view resets its state between summons:
   // palette state (question, errors) never leaks into the next session.
   const [paletteKey, setPaletteKey] = useState(0);
   const [settingsKey, setSettingsKey] = useState(0);
   const [answerKey, setAnswerKey] = useState(0);
+  const [chatKey, setChatKey] = useState(0);
+
+  const continueHistorySession = (entries: HistoryEntry[]) => {
+    if (entries.length === 0) return;
+    setAnswerEntry(null);
+    setPaletteSeed(null);
+    // Resize/focus the native window first so the chat's measured height is accepted by Rust.
+    void bridge
+      .invoke("open_chat_window")
+      .catch((error) => {
+        console.warn("Wiri couldn't open the chat window", error);
+      })
+      .finally(() => {
+        setChatEntries(entries);
+        setChatKey((key) => key + 1);
+        setView("chat");
+      });
+  };
 
   // One theme drives every surface: settings window, ask HUD, and answer card.
   useEffect(() => {
@@ -50,6 +70,7 @@ export default function App() {
           await bridge.listen(EVENT_PALETTE_SUMMON, () => {
             setPaletteSeed(null);
             setAnswerEntry(null);
+            setChatEntries([]);
             setView("palette");
             setPaletteKey((key) => key + 1);
           }),
@@ -57,6 +78,7 @@ export default function App() {
         keep(
           await bridge.listen<HistoryEntry>(EVENT_SHOW_ANSWER, (entry) => {
             // Emitted when a native answer notification is clicked.
+            setChatEntries([]);
             setAnswerEntry(entry);
             setAnswerKey((key) => key + 1);
             setView("answer");
@@ -66,6 +88,7 @@ export default function App() {
           await bridge.listen<ViewChangedPayload>(EVENT_VIEW_CHANGED, (payload) => {
             if (payload.view === "settings") {
               setPaletteSeed(null);
+              setChatEntries([]);
               setView("settings");
               setSettingsKey((key) => key + 1);
             }
@@ -76,6 +99,7 @@ export default function App() {
             // Reset immediately while hidden so stale answers can never flash on re-summon.
             setPaletteSeed(null);
             setAnswerEntry(null);
+            setChatEntries([]);
             setView("palette");
             setPaletteKey((key) => key + 1);
           }),
@@ -117,7 +141,11 @@ export default function App() {
   }
 
   if (view === "settings") {
-    return <SettingsView key={settingsKey} />;
+    return <SettingsView key={settingsKey} onContinueSession={continueHistorySession} />;
+  }
+
+  if (view === "chat" && chatEntries.length > 0) {
+    return <ChatView key={chatKey} entries={chatEntries} />;
   }
 
   if (view === "answer" && answerEntry) {

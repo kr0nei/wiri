@@ -8,25 +8,17 @@ import {
 } from "react";
 import {
   ArrowUp,
-  Bot,
   Check,
   CircleAlert,
-  Code2,
   Copy,
-  FileText,
-  FolderSearch,
-  Globe,
   LoaderCircle,
   MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
   RotateCw,
-  Search,
   Settings2,
   Square,
-  Terminal,
-  Wrench,
   X,
 } from "lucide-react";
 
@@ -56,6 +48,7 @@ import {
   type ConversationSeed,
   type SettingsInfo,
 } from "../lib/types";
+import { ActivityWindow } from "./ActivityWindow";
 import { MarkdownView } from "./MarkdownView";
 import { ModelNote } from "./ModelNote";
 import { ShortcutKeys } from "./ShortcutKeys";
@@ -86,47 +79,6 @@ function autosizeEditor(element: HTMLTextAreaElement | null): void {
   const next = Math.min(element.scrollHeight, maxHeight);
   element.style.height = `${Math.max(next, 176)}px`;
   element.style.overflowY = element.scrollHeight > maxHeight ? "auto" : "hidden";
-}
-
-function activityIcon(tool: string) {
-  switch (tool) {
-    case "websearch":
-    case "web_search":
-      return Search;
-    case "execute":
-    case "code":
-      return Code2;
-    case "shell":
-    case "bash":
-      return Terminal;
-    case "read":
-      return FileText;
-    case "webfetch":
-    case "web_fetch":
-      return Globe;
-    case "grep":
-    case "glob":
-    case "list":
-      return FolderSearch;
-    case "task":
-    case "subagent":
-      return Bot;
-    case "edit":
-    case "write":
-    case "patch":
-      return Pencil;
-    default:
-      return Wrench;
-  }
-}
-
-function formatActivityDuration(ms: number | null): string | null {
-  if (ms === null || !Number.isFinite(ms)) return null;
-  if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return seconds < 10 ? `${seconds.toFixed(1)}s` : `${Math.round(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}m ${Math.round(seconds % 60)}s`;
 }
 
 interface PaletteViewProps {
@@ -170,7 +122,6 @@ export function PaletteView({
   const stageRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const activityListRef = useRef<HTMLUListElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -288,12 +239,6 @@ export function PaletteView({
       if (unlistenActivity) unlistenActivity();
     };
   }, []);
-
-  // Keep the newest activity visible inside the small log window.
-  useEffect(() => {
-    const list = activityListRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [activities]);
 
   // Cancel in-flight work and clear timers when this palette session unmounts.
   useEffect(() => {
@@ -1004,66 +949,7 @@ export function PaletteView({
       </div>
 
       {/* ------------------------------------------------------ Engine tool activity log */}
-      {showActivity && (
-        <section className="activity-card" aria-label="OpenCode activity" aria-live="polite">
-          <header className="activity-head">
-            <span className="activity-eyebrow">
-              <WiriMark size={12} className="activity-eyebrow__mark" dotColor="var(--pine-text)" />
-              Wiri · Activity
-            </span>
-            <span className="activity-engine">OpenCode</span>
-          </header>
-          <ul className="activity-list" ref={activityListRef}>
-            {activities.map((activity) => {
-              const Icon = activityIcon(activity.tool);
-              const duration = formatActivityDuration(activity.durationMs);
-              return (
-                <li
-                  key={activity.id}
-                  className={`activity-row activity-row--${activity.status}`}
-                >
-                  <span className="activity-row__icon" aria-hidden="true">
-                    <Icon size={14} strokeWidth={1.9} />
-                  </span>
-                  <div className="activity-row__text">
-                    <span className="activity-row__label">{activity.label}</span>
-                    {activity.detail && (
-                      <span className="activity-row__detail" title={activity.detail}>
-                        {activity.detail}
-                      </span>
-                    )}
-                    {activity.status === "error" && activity.error && (
-                      <span className="activity-row__error">{activity.error}</span>
-                    )}
-                  </div>
-                  <span className="activity-row__meta">
-                    {duration && <span className="activity-row__duration">{duration}</span>}
-                    {activity.status === "error" ? (
-                      <CircleAlert size={13} strokeWidth={2.1} aria-label="Failed" />
-                    ) : activity.status === "running" ? (
-                      <LoaderCircle size={13} className="spin" aria-label="Running" />
-                    ) : (
-                      <Check size={13} strokeWidth={2.4} aria-label="Done" />
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-            {!activities.some((activity) => activity.status === "running") && (
-              <li className="activity-row activity-row--active">
-                <span className="activity-row__icon" aria-hidden="true">
-                  <LoaderCircle size={14} className="spin" />
-                </span>
-                <div className="activity-row__text">
-                  <span className="activity-row__label">
-                    {activities.length === 0 ? "Thinking…" : "Working…"}
-                  </span>
-                </div>
-              </li>
-            )}
-          </ul>
-        </section>
-      )}
+      {showActivity && <ActivityWindow activities={activities} />}
 
       {/* ---------------------------------------------------- Paper answer (stream + final) */}
       {showPaper && (

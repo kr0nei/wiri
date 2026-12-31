@@ -88,6 +88,7 @@ pub fn run() {
             commands::hide_window,
             commands::open_settings,
             commands::close_settings,
+            commands::open_chat_window,
             commands::set_palette_height,
             commands::copy_text,
             commands::open_external,

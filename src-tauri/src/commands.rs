@@ -285,6 +285,12 @@ pub fn close_settings(app: AppHandle) {
     windows::summon_palette(&app);
 }
 
+/// Resize and focus the compact window for a history chat session.
+#[tauri::command]
+pub fn open_chat_window(app: AppHandle) {
+    windows::open_chat(&app);
+}
+
 #[tauri::command]
 pub fn set_palette_height(app: AppHandle, height: f64) {
     windows::resize_palette(&app, height);

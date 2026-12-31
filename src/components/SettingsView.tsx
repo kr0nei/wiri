@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -12,9 +13,7 @@ import {
   Cable,
   Check,
   CheckCircle2,
-  ChevronDown,
   CircleAlert,
-  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -23,6 +22,7 @@ import {
   KeyRound,
   Keyboard,
   LoaderCircle,
+  MessageSquarePlus,
   Moon,
   Palette,
   Search,
@@ -34,9 +34,14 @@ import {
   X,
 } from "lucide-react";
 
-import { bridge, copyTextToClipboard } from "../lib/bridge";
+import { bridge } from "../lib/bridge";
 import { extractErrorMessage } from "../lib/errors";
-import { filterHistory, formatHistoryDate } from "../lib/history";
+import {
+  filterHistorySessions,
+  formatHistoryDate,
+  groupHistorySessions,
+  type HistorySession,
+} from "../lib/history";
 import { formatHotkey, shortcutSignature } from "../lib/hotkey";
 import { keyPlaceholder, settingsEqual, withProvider } from "../lib/settings";
 import {
@@ -60,7 +65,6 @@ import {
   type Verbosity,
 } from "../lib/types";
 import { HotkeyRecorder } from "./HotkeyRecorder";
-import { MarkdownView } from "./MarkdownView";
 import { WiriMark } from "./WiriMark";
 
 const SECTION_IDS = ["provider", "appearance", "answers", "history", "usage", "shortcut"] as const;
@@ -139,8 +143,8 @@ function formatTemperature(value: number): string {
   return value.toFixed(2);
 }
 
-/** Compact label for per-entry history buttons so long questions stay readable to screen readers. */
-function historyEntryLabel(query: string): string {
+/** Compact label for history session buttons so long titles stay readable to screen readers. */
+function historySessionLabel(query: string): string {
   const compact = query.replace(/\s+/g, " ").trim();
   return compact.length > 80 ? `${compact.slice(0, 77)}…` : compact;
 }
@@ -175,7 +179,11 @@ function SettingsSkeleton() {
   );
 }
 
-export function SettingsView() {
+interface SettingsViewProps {
+  onContinueSession: (entries: HistoryEntry[]) => void;
+}
+
+export function SettingsView({ onContinueSession }: SettingsViewProps) {
   const [info, setInfo] = useState<SettingsInfo | null>(null);
   const [form, setForm] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -202,8 +210,6 @@ export function SettingsView() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyActionError, setHistoryActionError] = useState<string | null>(null);
   const [historyFilter, setHistoryFilter] = useState("");
-  const [expandedHistory, setExpandedHistory] = useState<Set<string>>(new Set());
-  const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [historyBusy, setHistoryBusy] = useState<string | null>(null);
 
@@ -218,7 +224,6 @@ export function SettingsView() {
   const scrollLockRef = useRef(0);
   const activeRecordingRef = useRef<ShortcutSettingKey | null>(null);
   const savedTimerRef = useRef<number | null>(null);
-  const copyHistoryTimerRef = useRef<number | null>(null);
 
   const handleRecordingChange = useCallback(
     (key: ShortcutSettingKey, recording: boolean) => {
@@ -291,12 +296,6 @@ export function SettingsView() {
   useEffect(() => {
     void loadUsage();
   }, [loadUsage]);
-
-  useEffect(() => {
-    return () => {
-      if (copyHistoryTimerRef.current !== null) window.clearTimeout(copyHistoryTimerRef.current);
-    };
-  }, []);
 
   // Escape hides the settings window, unless the shortcut recorder is capturing keys.
   useEffect(() => {
@@ -464,57 +463,25 @@ export function SettingsView() {
     setKeySaveError(null);
   };
 
-  const toggleHistoryEntry = (id: string) => {
-    setExpandedHistory((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const handleCopyHistory = async (entry: HistoryEntry) => {
-    setHistoryActionError(null);
-    const ok = await copyTextToClipboard(entry.answer);
-    if (copyHistoryTimerRef.current !== null) {
-      window.clearTimeout(copyHistoryTimerRef.current);
-      copyHistoryTimerRef.current = null;
-    }
-    if (ok) {
-      setCopiedHistoryId(entry.id);
-      copyHistoryTimerRef.current = window.setTimeout(() => {
-        setCopiedHistoryId(null);
-        copyHistoryTimerRef.current = null;
-      }, 1800);
-    } else {
-      setCopiedHistoryId(null);
-      setHistoryActionError("Couldn't copy to the clipboard. Open the entry and select its text instead.");
-    }
-  };
-
-  const handleDeleteHistoryEntry = async (id: string) => {
+  const handleDeleteHistorySession = async (session: HistorySession) => {
     if (historyBusy) return;
-    setHistoryBusy(id);
+    setHistoryBusy(session.id);
     setHistoryActionError(null);
     try {
-      const next = await bridge.invoke<HistoryEntry[]>("delete_history_entry", { id });
+      let next = history;
+      for (const entry of session.entries) {
+        next = await bridge.invoke<HistoryEntry[]>("delete_history_entry", { id: entry.id });
+      }
       setHistory(next);
-      setExpandedHistory((previous) => {
-        if (!previous.has(id)) return previous;
-        const copy = new Set(previous);
-        copy.delete(id);
-        return copy;
-      });
-      setCopiedHistoryId((current) => (current === id ? null : current));
       if (next.length === 0) {
         setConfirmClearHistory(false);
         setHistoryFilter("");
       }
-      // Deleting an entry can shrink the page without firing a scroll event; resync the nav.
+      // Deleting a conversation can shrink the page without firing a scroll event; resync the nav.
       window.requestAnimationFrame(syncActiveSection);
     } catch (error) {
       setHistoryActionError(
-        extractErrorMessage(error, "Wiri couldn't delete that history entry."),
+        extractErrorMessage(error, "Wiri couldn't delete that conversation."),
       );
     } finally {
       setHistoryBusy(null);
@@ -528,8 +495,6 @@ export function SettingsView() {
     try {
       await bridge.invoke("clear_history");
       setHistory([]);
-      setExpandedHistory(new Set());
-      setCopiedHistoryId(null);
       setConfirmClearHistory(false);
       setHistoryFilter("");
       window.requestAnimationFrame(syncActiveSection);
@@ -627,7 +592,11 @@ export function SettingsView() {
     VERBOSITY_OPTIONS.find((option) => option.id === form?.verbosity) ?? VERBOSITY_OPTIONS[1];
   const selectedEffort =
     EFFORT_OPTIONS.find((option) => option.id === form?.effort) ?? EFFORT_OPTIONS[0];
-  const visibleHistory = filterHistory(history, historyFilter);
+  const historySessions = useMemo(() => groupHistorySessions(history), [history]);
+  const visibleSessions = useMemo(
+    () => filterHistorySessions(historySessions, historyFilter),
+    [historySessions, historyFilter],
+  );
 
   const saveStatus = (() => {
     if (saveError) {
@@ -1413,14 +1382,14 @@ export function SettingsView() {
                     <div className="section-heading section-heading--split">
                       <div>
                         <h2 id="history-heading">History</h2>
-                        <p>Your recent questions and answers, saved locally on this PC.</p>
+                        <p>Your saved conversations, stored locally on this PC.</p>
                       </div>
                       {!historyLoading && !historyError && history.length > 0 && (
                         <div className="history-heading__actions">
                           {confirmClearHistory ? (
                             <>
                               <span className="history-confirm">
-                                Delete all {history.length}?
+                                Delete all {historySessions.length}?
                               </span>
                               <button
                                 type="button"
@@ -1485,7 +1454,7 @@ export function SettingsView() {
                         <div className="history-empty">
                           <History size={22} strokeWidth={1.6} aria-hidden="true" />
                           <strong>No history yet</strong>
-                          <span>Completed questions and answers will appear here.</span>
+                          <span>Completed conversations will appear here.</span>
                         </div>
                       )}
 
@@ -1503,7 +1472,7 @@ export function SettingsView() {
                                 type="search"
                                 value={historyFilter}
                                 onChange={(event) => setHistoryFilter(event.target.value)}
-                                placeholder="Search questions and answers…"
+                                placeholder="Search conversations…"
                                 aria-label="Search history"
                                 autoComplete="off"
                                 spellCheck={false}
@@ -1521,9 +1490,9 @@ export function SettingsView() {
                               )}
                             </div>
                             <span className="history-count">
-                              {visibleHistory.length === history.length
-                                ? `${history.length} ${history.length === 1 ? "entry" : "entries"}`
-                                : `${visibleHistory.length} of ${history.length}`}
+                              {visibleSessions.length === historySessions.length
+                                ? `${historySessions.length} ${historySessions.length === 1 ? "session" : "sessions"}`
+                                : `${visibleSessions.length} of ${historySessions.length}`}
                             </span>
                           </div>
 
@@ -1537,9 +1506,9 @@ export function SettingsView() {
                             </p>
                           )}
 
-                          {visibleHistory.length === 0 ? (
+                          {visibleSessions.length === 0 ? (
                             <div className="history-empty history-empty--filter">
-                              <span>No entries match “{historyFilter.trim()}”.</span>
+                              <span>No conversations match “{historyFilter.trim()}”.</span>
                               <button
                                 type="button"
                                 className="link-button"
@@ -1549,74 +1518,63 @@ export function SettingsView() {
                               </button>
                             </div>
                           ) : (
-                            <ul className="history-list">
-                              {visibleHistory.map((entry) => {
-                                const expanded = expandedHistory.has(entry.id);
-                                const copied = copiedHistoryId === entry.id;
-                                const busy = historyBusy === entry.id;
-                                const label = historyEntryLabel(entry.query);
+                            <ul className="history-list history-list--sessions">
+                              {visibleSessions.map((session) => {
+                                const busy = historyBusy === session.id;
+                                const label = historySessionLabel(session.title);
+                                const turnCount = session.entries.length;
                                 return (
-                                  <li
-                                    key={entry.id}
-                                    className={`history-item${expanded ? " is-open" : ""}`}
-                                  >
+                                  <li key={session.id} className="history-item history-session">
                                     <div className="history-item__row">
-                                      <button
-                                        type="button"
-                                        className="history-item__toggle"
-                                        onClick={() => toggleHistoryEntry(entry.id)}
-                                        aria-expanded={expanded}
-                                      >
+                                      <div className="history-item__summary">
                                         <span
-                                          className="history-item__chevron"
-                                          aria-hidden="true"
+                                          className="history-item__query"
+                                          title={session.title}
                                         >
-                                          <ChevronDown size={16} strokeWidth={2} />
+                                          {session.title}
                                         </span>
-                                        <span className="history-item__summary">
-                                          <span className="history-item__query">
-                                            {entry.query}
+                                        <span className="history-item__meta">
+                                          <span>
+                                            {turnCount} {turnCount === 1 ? "turn" : "turns"}
                                           </span>
-                                          <span className="history-item__meta">
-                                            <span>
-                                              {formatHistoryDate(
-                                                entry.updatedAt ?? entry.createdAt,
-                                              )}
-                                            </span>
-                                            {entry.updatedAt !== null && (
-                                              <>
-                                                <span className="dot" aria-hidden="true">
-                                                  ·
-                                                </span>
-                                                <span>Edited</span>
-                                              </>
-                                            )}
+                                          <span className="dot" aria-hidden="true">
+                                            ·
                                           </span>
+                                          <span>{formatHistoryDate(session.updatedAt)}</span>
+                                          {session.model && (
+                                            <>
+                                              <span className="dot" aria-hidden="true">
+                                                ·
+                                              </span>
+                                              <span title={`Latest model: ${session.model}`}>
+                                                {session.model}
+                                              </span>
+                                            </>
+                                          )}
                                         </span>
-                                      </button>
+                                      </div>
                                       <div className="history-item__actions">
                                         <button
                                           type="button"
-                                          className={`history-icon-button${copied ? " is-success" : ""}`}
-                                          onClick={() => void handleCopyHistory(entry)}
-                                          title={copied ? "Copied" : "Copy answer"}
-                                          aria-label={
-                                            copied ? `Answer copied: ${label}` : `Copy answer: ${label}`
-                                          }
+                                          className="history-icon-button history-icon-button--continue"
+                                          onClick={() => onContinueSession(session.entries)}
+                                          disabled={historyBusy !== null}
+                                          title="Continue conversation"
+                                          aria-label={`Continue conversation: ${label}`}
                                         >
-                                          {copied ? (
-                                            <Check size={15} strokeWidth={2.5} aria-hidden="true" />
-                                          ) : (
-                                            <Copy size={15} strokeWidth={1.8} aria-hidden="true" />
-                                          )}
+                                          <MessageSquarePlus
+                                            size={16}
+                                            strokeWidth={1.9}
+                                            aria-hidden="true"
+                                          />
                                         </button>
                                         <button
                                           type="button"
                                           className="history-icon-button history-icon-button--danger"
-                                          onClick={() => void handleDeleteHistoryEntry(entry.id)}
+                                          onClick={() => void handleDeleteHistorySession(session)}
                                           disabled={historyBusy !== null}
-                                          title="Delete entry"
-                                          aria-label={`Delete history entry: ${label}`}
+                                          title="Delete conversation"
+                                          aria-label={`Delete conversation: ${label}`}
                                         >
                                           {busy ? (
                                             <LoaderCircle
@@ -1630,13 +1588,6 @@ export function SettingsView() {
                                         </button>
                                       </div>
                                     </div>
-                                    {expanded && (
-                                      <div className="history-item__body">
-                                        <div className="history-item__answer">
-                                          <MarkdownView markdown={entry.answer} />
-                                        </div>
-                                      </div>
-                                    )}
                                   </li>
                                 );
                               })}
@@ -1652,8 +1603,8 @@ export function SettingsView() {
                     </div>
 
                     <p className="field-hint history-footnote">
-                      Completed answers are saved automatically. Up to {MAX_HISTORY_ENTRIES} recent
-                      entries stay on this PC.
+                      Completed conversations are saved automatically. Up to {MAX_HISTORY_ENTRIES}{" "}
+                      recent turns stay on this PC.
                     </p>
                   </section>
 
